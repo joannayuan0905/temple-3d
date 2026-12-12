@@ -181,6 +181,7 @@ body.hud-hidden #credit { opacity: 0 !important; }
 html.exploring, body.exploring { overflow: hidden; overscroll-behavior: none; }
 body.exploring #viewport { z-index: 10; cursor: grab; touch-action: none; }
 body.exploring #viewport:active { cursor: grabbing; }
+body.exploring #viewport canvas { touch-action: none; user-select: none; -webkit-user-select: none; }
 body.exploring .brand { color: var(--ivory); }
 body.exploring .pill { color: var(--ivory); background: rgba(20, 18, 22, 0.32); border-color: rgba(243, 236, 224, 0.2); }
 #scroll-world, #sw-rail { transition: opacity .7s ease; }

@@ -16,6 +16,7 @@ const RADIUS = 0.28;
 const STEP_UP = 0.25;
 const MAX_DROP = 0.5;
 const WALK = 1.4, RUN = 2.4, ACCEL_T = 0.18;
+const TURN = 1.8; // rad/s keyboard view turn (←/→)
 
 /** Floor height of the walkable surfaces (platforms, steps as ramps, corridor platforms, terrace, hall floor). */
 export function groundY(x: number, z: number) {
@@ -236,7 +237,7 @@ export class FirstPerson {
     const el = this.dom;
     el.addEventListener('pointerdown', e => {
       if (this.state !== 'on') return;
-      el.setPointerCapture(e.pointerId);
+      try { el.setPointerCapture(e.pointerId); } catch { /* capture unsupported: drag still tracked while over canvas */ }
       this.looking.set(e.pointerId, { x: e.clientX, y: e.clientY });
       this.downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
     });
@@ -295,7 +296,9 @@ export class FirstPerson {
     if (this.state !== 'on') return;
     const k = this.keys;
     let fwd = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0);
-    let str = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
+    let str = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0); // A/D strafe; ←/→ turn the view
+    const turn = (k.has('arrowright') ? 1 : 0) - (k.has('arrowleft') ? 1 : 0);
+    if (turn !== 0) { this.yaw += turn * TURN * dt; this.lookGoal = null; }
     let mag = Math.hypot(fwd, str);
     if (mag > 0) { fwd /= mag; str /= mag; mag = 1; }
     else if (this.stick.lengthSq() > 0.0025) { fwd = this.stick.y; str = this.stick.x; mag = Math.min(1, this.stick.length()); const n = Math.hypot(fwd, str); fwd = fwd / n * mag; str = str / n * mag; }
