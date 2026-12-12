@@ -11,7 +11,9 @@ import { worldUV } from './scene/geo';
 import { createPost } from './post';
 import { SCROLL_KEYFRAMES, sampleScrollCamera, getIntroCamera, INTRO_DRAW, INTRO_END, type CamSample } from './tour';
 import { Ambience } from './audio';
-import { Explorer, JUMPS, type Pose } from './explore';
+import { FirstPerson, JUMPS, zoneAt, groundY, EYE, type Pose, type Zone } from './fp';
+import { Jiaobei, VERDICT_TEXT, type TossResult } from './jiaobei';
+import { emberU } from './scene/burner';
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, smooth = THREE.MathUtils.smoothstep;
 const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
@@ -42,8 +44,8 @@ async function loadFonts() {
   try {
     await Promise.race([
       Promise.all([
-        document.fonts.load('48px "LXGW WenKai TC"', '檐下清風留古意爐前細煙證初心合境平安清淨靜心神恩廣被靜檐平面圖比例一二三四五甲乙丙丁戊己正殿月台天公爐廟埕三川門石階東西廊北公尺十圖燕尾脊紅燈籠丙午年冬墨線初稿心安處單位'),
-        document.fonts.load('700 48px "LXGW WenKai TC"', '檐下清風留古意爐前細煙證初心合境平安清淨靜心墨線成殿廟埕石階天公爐畔正殿微光靜心片刻'),
+        document.fonts.load('48px "LXGW WenKai TC"', '檐下清風留古意爐前細煙證初心合境平安清淨靜心神恩廣被靜檐平面圖比例一二三四五甲乙丙丁戊己正殿月台天公爐廟埕三川門石階東西廊北公尺十圖燕尾脊紅燈籠心安處單位台灣廟宇導覽'),
+        document.fonts.load('700 48px "LXGW WenKai TC"', '檐下清風留古意爐前細煙證初心合境平安清淨靜心三川門廟埕天公爐正殿神桌台灣廟宇導覽'),
       ]),
       new Promise(r => setTimeout(r, 2600)),
     ]);
@@ -111,7 +113,7 @@ async function boot() {
   const hills = createHills();
   scene.add(hills.group);
   const lights = createLights(scene, mobile);
-  const smoke = createSmoke(temple.smokeOrigins, mobile ? 70 : 160);
+  const smoke = createSmoke(temple.smokeOrigins, mobile ? 200 : 450);
   scene.add(smoke.points);
 
   const post = createPost(renderer, mobile);
@@ -188,12 +190,21 @@ async function boot() {
   document.getElementById('btn-unfold')!.addEventListener('click', () => scrollToY(center(0), 5200));
   document.getElementById('btn-skip')!.addEventListener('click', () => { window.scrollTo(0, center(0)); snapNext = true; });
 
+  const btnBell = document.getElementById('btn-bell')!;
   async function toggleSound() {
     const on = await ambience.toggle();
-    btnSound.textContent = on ? '聲音 · 開' : '聲音 · 靜';
+    btnSound.textContent = on ? '音效 開' : '音效 關';
     btnSound.setAttribute('aria-pressed', String(on));
   }
+  let bellSwing = 0;
+  /** 敲鐘: always audible immediately (unlocks the AudioContext inside this gesture) + the bell swings */
+  function ringBell() {
+    ambience.ring(1);
+    bellSwing = 1;
+    btnBell.classList.remove('struck'); void btnBell.offsetWidth; btnBell.classList.add('struck');
+  }
   btnSound.addEventListener('click', toggleSound);
+  btnBell.addEventListener('click', ringBell);
   document.querySelectorAll<HTMLButtonElement>('.card-toggle').forEach(t => t.addEventListener('click', () => {
     const card = t.closest('.sw-card')!;
     const collapsed = card.classList.toggle('collapsed');
@@ -202,51 +213,176 @@ async function boot() {
     t.setAttribute('aria-label', collapsed ? '展開說明' : '收合說明');
   }));
 
-  // ---------------- free exploration ----------------
+  // ---------------- first-person free mode ----------------
   let mode: 'scroll' | 'explore' = 'scroll';
-  const explorer = new Explorer(renderer.domElement, camera, scene, temple.shrine.bounds);
+  const hY = 0.9;
+  const fp = new FirstPerson(renderer.domElement, camera, temple.shrine.bounds);
+  fp.reduced = reduced;
   const tourPose: Pose = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 40 };
   let hintTimer = 0;
-  const chapterStart = [0, 1, 2, 4, 1]; // which jump point each tour chapter hands over to
+  const zoneEl = document.getElementById('fp-zone')!;
+  const actBtn = document.getElementById('fp-act') as HTMLButtonElement;
+  const actLabel = actBtn.querySelector('span')!;
+  const stickEl = document.getElementById('fp-stick')!;
+  const stickKnob = stickEl.querySelector('i')!;
+  const fpFov = () => (innerWidth / innerHeight < 1 ? 74 : 64);
   function setExploreUI(on: boolean) {
     document.documentElement.classList.toggle('exploring', on);
     body.classList.toggle('exploring', on);
     btnExplore.setAttribute('aria-pressed', String(on));
-    btnExplore.textContent = on ? '返回導覽' : '自由探索';
+    btnExplore.textContent = on ? '離開' : '自由逛逛';
+    if (!on) { zoneEl.textContent = ''; actBtn.hidden = true; lastZone = ''; }
   }
-  function enterExplore() {
+  function spawnPose(): Pose { const p = JUMPS[0].pose(); p.fov = fpFov(); return p; }
+  function enterExplore(instant = false) {
     if (mode === 'explore') return;
     if (introT < INTRO_END - 0.01) { window.scrollTo(0, center(0)); snapNext = true; introT = INTRO_END; }
+    closeToss(true);
     mode = 'explore';
     setExploreUI(true);
-    const ch = clamp(Math.round(prog * (chapters.length - 1)), 0, chapters.length - 1);
-    explorer.enter({ pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov }, JUMPS[chapterStart[ch]].pose());
+    if (instant) { const p = spawnPose(); const d = p.target.clone().sub(p.pos); fp.teleport(p.pos.x, p.pos.z, Math.atan2(d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z))); fp.fov = p.fov; }
+    else fp.enter({ pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov }, spawnPose());
     exploreHint.classList.add('show');
     clearTimeout(hintTimer);
-    hintTimer = window.setTimeout(() => exploreHint.classList.remove('show'), 7000);
+    hintTimer = window.setTimeout(() => exploreHint.classList.remove('show'), 6000);
   }
   function exitExplore() {
-    if (mode !== 'explore' || explorer.state === 'leaving') return;
+    if (mode !== 'explore' || fp.state === 'leaving') return;
     exploreHint.classList.remove('show');
+    closeToss(true);
     body.classList.add('explore-leaving');
-    explorer.leave(() => tourPose, () => {
+    fp.leave(() => tourPose, () => {
       mode = 'scroll';
-      curPos.copy(camera.position); curTarget.copy(explorer.lookTarget); curFov = camera.fov;
+      curPos.copy(camera.position); curTarget.copy(fp.lookTarget); curFov = camera.fov;
       setExploreUI(false);
       body.classList.remove('explore-leaving');
     });
   }
   btnExplore.addEventListener('click', () => (mode === 'explore' ? exitExplore() : enterExplore()));
-  document.querySelectorAll<HTMLButtonElement>('[data-jump]').forEach(el => el.addEventListener('click', () => explorer.jump(JUMPS[parseInt(el.dataset.jump!, 10)].pose())));
+  document.querySelectorAll<HTMLButtonElement>('[data-jump]').forEach(el => el.addEventListener('click', () => { const p = JUMPS[parseInt(el.dataset.jump!, 10)].pose(); p.fov = fpFov(); fp.jump(p); }));
+
+  // ---- 擲筊 ----
+  const altar = temple.shrine.altar;
+  const floorY = hY + 0.04;
+  const cushions = [-0.95, 0, 0.95].map(x => new THREE.Vector2(x, altar.tz2 + 1.6));
+  const restQ = (flatUp: boolean, yaw: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(flatUp ? Math.PI : 0, yaw, 0));
+  const jiaobei = new Jiaobei(temple.hallContent, floorY, { x0: -6.9, x1: 6.9, z0: altar.tz2 + 0.46, z1: -7.6 }, [
+    { x: new THREE.Vector3(-0.98, altar.ty2 + 0.01, altar.tz2 + 0.14), q: restQ(true, 0.4) },
+    { x: new THREE.Vector3(-0.8, altar.ty2 + 0.01, altar.tz2 + 0.16), q: restQ(false, 1.3) },
+  ]);
+  // floor / kneeling cushions (拜墊, top 0.15 m) under the blocks
+  (jiaobei as unknown as { floorAt: (x: number, z: number) => number }).floorAt = (x, z) => {
+    for (const c of cushions) if ((x - c.x) ** 2 + (z - c.y) ** 2 < 0.3 * 0.3) return floorY + 0.145;
+    return floorY;
+  };
+  const tossCard = document.getElementById('toss-card')!;
+  const tossTitle = document.getElementById('toss-title')!;
+  const tossBody = document.getElementById('toss-body')!;
+  const tossStatus = document.getElementById('toss-status')!;
+  let tossW = 0, tossOpen = false;
+  function startToss() {
+    if (jiaobei.state === 'flying') return;
+    tossCard.hidden = true;
+    tossOpen = true;
+    body.classList.add('tossing');
+    tossStatus.textContent = '擲筊中…';
+    if (mode === 'explore' && fp.state === 'on') {
+      const f = fp.forward();
+      const o = fp.eye().addScaledVector(f, 0.3); o.y -= 0.4;
+      jiaobei.toss(o, f);
+      fp.lookAtPoint(fp.eye().addScaledVector(f, 1.0).setY(floorY));
+    } else {
+      jiaobei.toss(new THREE.Vector3(0, floorY + 0.85, altar.tz2 + 1.3), new THREE.Vector3(0, 0, -1));
+    }
+  }
+  function closeToss(resetBlocks = false) {
+    tossOpen = false;
+    tossCard.hidden = true;
+    tossStatus.textContent = '';
+    body.classList.remove('tossing');
+    if (resetBlocks || jiaobei.state !== 'flying') jiaobei.reset();
+  }
+  jiaobei.onResult = (r: TossResult) => {
+    const t = VERDICT_TEXT[r.verdict];
+    tossTitle.textContent = t.title;
+    tossBody.textContent = t.body;
+    tossStatus.textContent = `${t.title}：${t.body}`;
+    tossCard.hidden = false;
+    tossCard.dataset.verdict = r.verdict;
+  };
+  document.getElementById('btn-retoss')!.addEventListener('click', startToss);
+  document.getElementById('btn-toss-close')!.addEventListener('click', () => closeToss(true));
+
   document.querySelectorAll<HTMLElement>('[data-action]').forEach(el => el.addEventListener('click', () => {
-    if (el.dataset.action === 'sound') { if (!ambience.enabled) toggleSound(); else ambience.bell(0.9); }
-    if (el.dataset.action === 'orbit') enterExplore();
+    const a = el.dataset.action;
+    if (a === 'bell') ringBell();
+    if (a === 'toss') startToss();
+    if (a === 'orbit') enterExplore();
   }));
 
+  // ---- interactions: what is within reach in first person ----
+  type Act = 'bell' | 'toss' | null;
+  const bellPos = temple.bell.pos;
+  function nearAct(): Act {
+    if (mode !== 'explore' || fp.state !== 'on') return null;
+    const p = fp.pos;
+    if (Math.hypot(p.x - bellPos.x, p.z - bellPos.z) < 1.9) return 'bell';
+    if (Math.abs(p.x) < 2.6 && p.z < -8.0 && p.z > altar.tz2 && groundY(p.x, p.z) > 0.9) return 'toss';
+    return null;
+  }
+  function interact(a: Act) { if (a === 'bell') ringBell(); else if (a === 'toss') startToss(); }
+  actBtn.addEventListener('click', () => interact(nearAct()));
+
+  // click / tap on the bell or the 筊 blocks (tour and first person)
+  const ray = new THREE.Raycaster();
+  const pickables = [temple.bell.mesh, ...jiaobei.bodies.map(b => b.mesh)];
+  function pick(cx: number, cy: number) {
+    const r = renderer.domElement.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
+    const hit = ray.intersectObjects(pickables, false)[0];
+    if (!hit || hit.distance > 12) return;
+    if (hit.object === temple.bell.mesh) ringBell(); else startToss();
+  }
+  fp.onTap = pick;
+  {
+    let down: { x: number; y: number; t: number } | null = null;
+    renderer.domElement.addEventListener('pointerdown', e => { if (mode === 'scroll') down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+    renderer.domElement.addEventListener('pointerup', e => {
+      if (mode !== 'scroll' || !down) return;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 7 && performance.now() - down.t < 450) pick(e.clientX, e.clientY);
+      down = null;
+    });
+  }
+
+  // ---- mobile joystick (bottom-left, 112 px) ----
+  {
+    let id = -1, cx = 0, cy = 0;
+    const R = 40;
+    const set = (x: number, y: number) => {
+      let dx = x - cx, dy = y - cy;
+      const d = Math.hypot(dx, dy);
+      if (d > R) { dx *= R / d; dy *= R / d; }
+      stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      fp.stick.set(dx / R, -dy / R);
+    };
+    stickEl.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      id = e.pointerId; stickEl.setPointerCapture(id);
+      const r = stickEl.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2;
+      set(e.clientX, e.clientY);
+    });
+    stickEl.addEventListener('pointermove', e => { if (e.pointerId === id) set(e.clientX, e.clientY); });
+    const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; fp.stick.set(0, 0); stickKnob.style.transform = ''; };
+    stickEl.addEventListener('pointerup', end);
+    stickEl.addEventListener('pointercancel', end);
+  }
+
   addEventListener('keydown', e => {
-    if ((e.target as HTMLElement).closest('input,textarea')) return;
+    const t = e.target as Element | null;
+    if (t && typeof (t as Element).closest === 'function' && t.closest('input,textarea')) return;
     const k = e.key.toLowerCase();
-    if (k === 'escape' && mode === 'explore') exitExplore();
+    if (k === 'escape') { if (tossOpen) closeToss(true); else if (mode === 'explore') exitExplore(); }
+    else if (k === 'e' && mode === 'explore') interact(nearAct());
     else if (k === 'f' || k === 'o') (mode === 'explore' ? exitExplore() : enterExplore());
     else if (k === 'h') body.classList.toggle('hud-hidden');
     else if (k === 'r' && mode === 'scroll') goToChapter(-1);
@@ -268,15 +404,18 @@ async function boot() {
   const tour: CamSample = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 40, aperture: 0, focus: 20 };
   const goal: CamSample = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 40, aperture: 0, focus: 20 };
   const up = new THREE.Vector3(0, 1, 0);
+  const TOSS_POS = new THREE.Vector3(0.7, 2.3, -8.15), TOSS_TGT = new THREE.Vector3(0, 0.95, -9.9);
   let aperture = 0, focus = 30;
   let readyAt = -1;
   const mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), mC = new THREE.Matrix4();
   const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
   const mS = new THREE.Matrix4(), eul = new THREE.Euler();
   const lanternMats = temple.lanterns.base.map(() => new THREE.Matrix4());
+  const cordM = temple.lanterns.base.map(() => new THREE.Matrix4());
   const sunDir = new THREE.Vector3();
   let exploreDoor = 0;
   let frame = 0, lastShadowSig = '', lastBellCh = -1, lastBellAt = 0, lastChapter = -1;
+  let lastZone: Zone = '', lastAct: Act = null;
 
   if (skipIntro) requestAnimationFrame(() => window.scrollTo(0, center(0)));
 
@@ -291,9 +430,25 @@ async function boot() {
       scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry) { const g = m.geometry; const n = (g.index ? g.index.count : g.attributes.position.count) / 3 * ((m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1); out.push([`${m.name || m.type}:${(Array.isArray(m.material) ? 'multi' : m.material.type)}`, Math.round(n)]); } });
       return out.sort((a, b) => b[1] - a[1]).slice(0, 25);
     },
-    explore: (j = -1) => { if (j < 0) { if (mode === 'explore') exitExplore(); else enterExplore(); } else if (mode === 'explore') explorer.jump(JUMPS[j].pose()); else enterExplore(); },
-    walk: (x: number, z: number, yaw: number, pitch = 0) => { explorer.pos.set(x, 0, z); explorer.yaw = yaw; explorer.pitch = pitch; },
-    info: () => ({ introT, prog, mode, statue: temple.shrine.statue.userData.loaded ?? false, explore: explorer.state, programs: renderer.info.programs?.length ?? 0, textures: renderer.info.memory.textures, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr }),
+    explore: (j = -1) => { if (j < 0) { if (mode === 'explore') exitExplore(); else enterExplore(); } else if (mode === 'explore') { const p = JUMPS[j].pose(); p.fov = fpFov(); fp.jump(p); } else enterExplore(); },
+    walk: (x: number, z: number, yaw: number, pitch = 0) => { fp.teleport(x, z, yaw, pitch); },
+    info: () => ({ introT, prog, mode, statue: temple.shrine.statue.userData.loaded ?? false, explore: fp.state, programs: renderer.info.programs?.length ?? 0, textures: renderer.info.memory.textures, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr }),
+  };
+
+  // public hooks for automated tests
+  (window as unknown as { __temple: unknown }).__temple = {
+    enterFreeMode: (instant = true) => enterExplore(instant),
+    exitFreeMode: () => exitExplore(),
+    /** y is ignored: the eye always sits 1.60 m above the floor at (x, z) */
+    fpTeleport: (x: number, _y: number, z: number, yaw = 0, pitch = 0) => { if (mode !== 'explore') enterExplore(true); fp.teleport(x, z, yaw, pitch); return fp.state; },
+    fpState: () => ({ mode, state: fp.state, x: fp.pos.x, z: fp.pos.z, eyeY: camera.position.y, yaw: fp.yaw, pitch: fp.pitch, zone: zoneAt(fp.pos.x, fp.pos.z), near: nearAct(), floor: groundY(fp.pos.x, fp.pos.z), eye: EYE }),
+    fpKeys: (keys: string[], ms: number) => new Promise<void>(res => { keys.forEach(k => dispatchEvent(new KeyboardEvent('keydown', { key: k }))); setTimeout(() => { keys.forEach(k => dispatchEvent(new KeyboardEvent('keyup', { key: k }))); res(); }, ms); }),
+    toss: () => { startToss(); return jiaobei.state; },
+    get lastToss() { return jiaobei.last; },
+    tossState: () => jiaobei.state,
+    ring: () => ringBell(),
+    interact: () => interact(nearAct()),
+    audio: () => ({ state: ambience.ctx?.state ?? 'none', ambience: ambience.enabled }),
   };
 
   function moodAt(intro: number, p: number) {
@@ -329,15 +484,19 @@ async function boot() {
     const lm = lanternMats;
     L.base.forEach((b, i) => {
       const pop = easeOutBack((t - 4.6 - b.order * 0.22) / 0.55);
-      if (pop <= 0.001) { lm[i].copy(zeroM); return; }
+      if (pop <= 0.001) { lm[i].copy(zeroM); cordM[i].copy(zeroM); return; }
+      const top = L.cordBase + L.cordLen[i]; // sway about the anchor on the eave / beam
       const ax = Math.sin(time * 0.7 + b.phase) * 0.03 * wind, az = Math.cos(time * 0.55 + b.phase * 1.3) * 0.026 * wind;
-      mA.makeTranslation(b.x, b.y + 1.12, b.z);
+      mA.makeTranslation(b.x, b.y + top, b.z);
       mB.makeRotationFromEuler(eul.set(ax, b.phase, az));
-      mC.makeTranslation(0, -1.12, 0).multiply(mS.makeScale(pop, pop, pop));
+      mC.makeTranslation(0, -top, 0).multiply(mS.makeScale(pop, pop, pop));
       lm[i].copy(mA).multiply(mB).multiply(mC);
+      cordM[i].copy(lm[i]).multiply(mC.makeTranslation(0, L.cordBase, 0)).multiply(mS.makeScale(1, L.cordLen[i], 1));
     });
     for (const { mesh, ids } of L.meshes) ids.forEach((id, slot) => mesh.setMatrixAt(slot, lm[id]));
     for (const { mesh } of L.meshes) mesh.instanceMatrix.needsUpdate = true;
+    cordM.forEach((m, i) => L.cord.setMatrixAt(i, m));
+    L.cord.instanceMatrix.needsUpdate = true;
     smoke.uniforms.uAmount.value = smooth(t, 5.0, 6.6);
   }
 
@@ -448,7 +607,11 @@ async function boot() {
     lights.hallFill.intensity = mood.interior * 0.32 * interiorOn;
     mats.door.emissiveIntensity = mood.doorGlow * interiorOn;
     mats.niche.emissiveIntensity = 0.16 * interiorOn * candle;
-    if (lights.burner) lights.burner.intensity = 2.2 * lanternOn * candle;
+    lights.burner.intensity = 7 * lanternOn;
+    if (lights.lamps) lights.lamps.intensity = mood.interior * 0.22 * interiorOn * candle;
+    mats.lampGlow.emissiveIntensity = 1.5 * interiorOn * candle;
+    emberU.uTime.value = time;
+    emberU.uOn.value = smooth(tFold, 4.6, 6.2);
     temple.shrine.key.intensity = mood.interior * 1.35 * interiorOn * candle;
     temple.shrine.rim.intensity = mood.interior * 0.12 * interiorOn * candle;
     temple.shrine.statue.visible = tFold > 3.0;
@@ -473,17 +636,24 @@ async function boot() {
       // portrait: dolly back on exterior wide shots instead of widening the lens
       const k = 1 + (1 - aspect) * 1.25 * tour.wide;
       tour.pos.sub(tour.target).multiplyScalar(k).add(tour.target);
-      // portrait finale: recentre on the temple instead of the off-axis landscape composition
-      const fw = smooth(prog, 0.8, 1.0) * (1 - aspect);
-      tour.target.x = lerp(tour.target.x, -1.2, fw);
-      tour.pos.x = lerp(tour.pos.x, tour.pos.x - 4, fw);
     }
     if (aspect < 1) {
-      // portrait 正殿: tilt down and rise a little so the altar and its 合境平安 桌裙 sit above the chapter card
-      const hw = (1 - smooth(Math.abs(prog - 0.75), 0.06, 0.2)) * clamp((1 - aspect) * 2, 0, 1);
+      // portrait 正殿 / 神桌: tilt down and rise a little so the altar and its 合境平安 桌裙 sit above the chapter card
+      const pw = clamp((1 - aspect) * 2, 0, 1);
+      const hw = (1 - smooth(Math.abs(prog - 0.75), 0.06, 0.2)) * pw;
       tour.pos.y += 0.3 * hw;
       tour.target.y -= 1.45 * hw;
+      const aw = smooth(prog, 0.85, 1.0) * pw;
+      tour.pos.z += 0.5 * aw; tour.pos.x -= 0.5 * aw;
+      tour.target.y -= 0.55 * aw;
     }
+    // 擲筊 in the tour: glide to a view looking down at the floor in front of the altar
+    tossW = lerp(tossW, mode === 'scroll' && tossOpen ? 1 : 0, 1 - Math.exp(-dt * 3.5));
+    if (tossW > 0.001) {
+      tour.pos.lerp(TOSS_POS, tossW); tour.target.lerp(TOSS_TGT, tossW);
+      tour.fov = lerp(tour.fov, aspect < 1 ? 60 : 48, tossW); tour.aperture *= 1 - tossW;
+    }
+    if (tossOpen && mode === 'scroll' && prog < 0.8) closeToss(true);
     if (tFold < INTRO_END - 1e-3) getIntroCamera(tFold, aspect, tour, goal, up);
     else { goal.pos.copy(tour.pos); goal.target.copy(tour.target); goal.fov = tour.fov; goal.aperture = tour.aperture; goal.focus = tour.focus; up.set(0, 1, 0); }
     if (override.cam) { const c = override.cam; goal.pos.set(c[0], c[1], c[2]); goal.target.set(c[3], c[4], c[5]); goal.fov = c[6]; goal.aperture = 0.2; goal.focus = goal.pos.distanceTo(goal.target); }
@@ -509,9 +679,23 @@ async function boot() {
       camera.lookAt(curTarget);
       if (Math.abs(camera.fov - curFov) > 1e-3) { camera.fov = curFov; camera.updateProjectionMatrix(); }
     } else {
-      explorer.update(dt);
-      curPos.copy(camera.position); curTarget.copy(explorer.lookTarget);
+      fp.update(dt);
+      curPos.copy(camera.position); curTarget.copy(fp.lookTarget);
+      if (fp.state === 'on') {
+        const z = zoneAt(fp.pos.x, fp.pos.z);
+        if (z !== lastZone) { lastZone = z; zoneEl.textContent = z === '神桌' ? '正殿・神桌' : z; }
+        const a = nearAct();
+        if (a !== lastAct) {
+          lastAct = a;
+          actBtn.hidden = !a;
+          actLabel.textContent = a === 'bell' ? '敲鐘' : '擲筊';
+        }
+      } else if (lastAct) { lastAct = null; actBtn.hidden = true; }
     }
+    jiaobei.update(rawDt);
+    // bell swing after a strike
+    bellSwing *= Math.exp(-dt * 0.9);
+    temple.bell.pivot.rotation.x = Math.sin(time * 4.2) * 0.07 * bellSwing;
     const snapped = snapNext;
     snapNext = false;
     const dk = snapped ? 1 : 1 - Math.exp(-dt * 4);
@@ -525,6 +709,7 @@ async function boot() {
     body.classList.toggle('dusk', realW > 0.5);
     body.classList.toggle('touring', touring && mode === 'scroll');
     body.classList.toggle('at-finale', touring && prog > 0.88);
+    body.classList.toggle('at-altar', touring && mode === 'scroll' && prog > 0.9);
     const heroVis = 1 - smooth(tFold, 1.3, 2.1);
     heroInner.style.opacity = String(heroVis);
     heroInner.style.transform = heroVis < 0.995 ? `translateY(${(1 - heroVis) * -16}px)` : '';
@@ -549,7 +734,7 @@ async function boot() {
     }
     const showPill = tFold > 1.28 && tFold < 7.0 && mode === 'scroll';
     pill.classList.toggle('show', showPill);
-    if (showPill) phaseEl.textContent = tFold < 3.12 ? '02 · 摺起' : tFold < 4.35 ? '03 · 著色' : '04 · 生長';
+    if (showPill) phaseEl.textContent = tFold < 3.12 ? '立起' : tFold < 4.35 ? '上色' : '點燈';
 
     // ---- shadows: cadence-based refresh ----
     const animating = tFold > 1.2 && tFold < 3.3;
@@ -570,7 +755,10 @@ async function boot() {
 
 boot().catch(err => {
   console.error(err);
-  document.body.insertAdjacentHTML('beforeend', '<p class="noscript">此裝置無法顯示 WebGL 場景。</p>');
+  const msg = String((err as Error)?.message ?? err);
+  const fail = (window as unknown as { __bootFail?: (m: string) => void }).__bootFail;
+  const text = /webgl|context/i.test(msg) ? '這個裝置或瀏覽器無法顯示 WebGL 3D 畫面。' : `載入時發生錯誤，請重新整理頁面。（${msg}）`;
+  if (fail) fail(text); else document.body.insertAdjacentHTML('beforeend', `<p class="noscript">${text}</p>`);
 });
 
 void SCROLL_KEYFRAMES;

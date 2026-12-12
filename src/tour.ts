@@ -6,16 +6,16 @@ export interface Keyframe { name: string; pos: THREE.Vector3; target: THREE.Vect
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 export const SCROLL_KEYFRAMES: Keyframe[] = [
-  // 01 · 墨線成殿 — wide establishing view of the dusk eaves (40mm)
+  // 01 · 三川門 — wide establishing view of the dusk eaves (40mm)
   { name: 'hero', pos: V(21.0, 9.6, 39.0), target: V(-0.8, 3.0, -2.5), fov: 34, aperture: 0.0, focus: 45, wide: true },
-  // 02 · 廟埕石階 — just inside the gate, lantern rows & bamboo shadow (35mm)
+  // 02 · 廟埕 — just inside the gate, lantern rows & bamboo shadow (35mm)
   { name: 'court', pos: V(-4.2, 1.7, 7.5), target: V(4.8, 2.4, -2.8), fov: 48, aperture: 0.3, focus: 9 },
-  // 03 · 天公爐畔 — low, close to the censer, hall soft behind (55mm)
+  // 03 · 天公爐 — low, close to the censer, hall soft behind (55mm)
   { name: 'burner', pos: V(2.5, 1.5, 7.9), target: V(-0.2, 2.75, 1.4), fov: 36, aperture: 0.75, focus: 5.8 },
-  // 04 · 正殿微光 — through the lattice doors into the hall (40mm)
+  // 04 · 正殿 — through the lattice doors into the hall (40mm)
   { name: 'hall', pos: V(0.0, 2.45, -5.25), target: V(0.0, 2.6, -13.2), fov: 44, aperture: 0.4, focus: 7.4 },
-  // 05 · 靜心片刻 — from the verandah looking back over the courtyard (35mm)
-  { name: 'finale', pos: V(-12.0, 27.0, 41.0), target: V(5.6, 1.0, -2.6), fov: 33, aperture: 0.0, focus: 42, wide: true },
+  // 05 · 神桌 — close on the altar: candles, censer, flowers, fruit, tea; room to toss 筊 in front
+  { name: 'altar', pos: V(0.85, 2.4, -8.5), target: V(0.0, 1.95, -11.4), fov: 42, aperture: 0.35, focus: 3.0 },
 ];
 
 const posCurve = new THREE.CatmullRomCurve3(SCROLL_KEYFRAMES.map(k => k.pos), false, 'centripetal', 0.45);

@@ -600,3 +600,23 @@ export function shrineSilk(W = 512, H = 640): TexSet {
   speckle(ctx, W, H, 6);
   return { map: canvasTex(c, true, false), normal: canvasTex(heightToNormal(h, 1.2, false), false, false) };
 }
+
+/** Incense ash bed (香灰): #2a2420 base, soft mounds, pale unburnt specks and grey flakes. */
+export function ashBed(size = 512): TexSet {
+  const { c, ctx } = canvas(size, size);
+  ctx.fillStyle = '#2a2420'; ctx.fillRect(0, 0, size, size);
+  blotch(ctx, size, size, 12, 0.35, '#1c1714', '#4a4038');
+  blotch(ctx, size, size, 48, 0.2, '#1c1714', '#5a5048');
+  for (let i = 0; i < size * 7; i++) {
+    const x = rand() * size, y = rand() * size, r = 0.5 + rand() * (rand() > 0.92 ? 3.2 : 1.3);
+    const pale = rand();
+    ctx.fillStyle = pale > 0.55 ? `rgba(201,191,176,${0.35 + rand() * 0.5})` : pale > 0.2 ? 'rgba(120,110,100,0.4)' : 'rgba(10,8,6,0.5)';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  speckle(ctx, size, size, 18);
+  const t = canvasTex(c, true);
+  t.repeat.set(2.2, 2.2);
+  const n = canvasTex(heightToNormal(c, 2.6), false);
+  n.repeat.set(2.2, 2.2);
+  return { map: t, normal: n };
+}

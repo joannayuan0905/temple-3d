@@ -11,22 +11,30 @@ export interface LanternInstance { x: number; y: number; z: number; phase: numbe
 export interface Lanterns {
   meshes: { mesh: THREE.InstancedMesh; ids: number[] }[]; // ids[slot] = index into base
   base: LanternInstance[];
+  /** hanging cords: one instance per lantern, unit-height geometry scaled to reach the eave/beam above */
+  cord: THREE.InstancedMesh;
+  cordLen: number[];
+  /** local y of the cord's lower end (top of the lantern hook) */
+  cordBase: number;
 }
+
+/** Returns the height of the first surface above (x, y, z), or null. */
+export type AnchorFn = (x: number, y: number, z: number) => number | null;
 
 const strip = (g: THREE.BufferGeometry) => { const n = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); if (!n.attributes.uv) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2)); return n; };
 
-export function buildLanterns(mats: Mats, root: THREE.Group, mobile: boolean): Lanterns {
+export function buildLanterns(mats: Mats, root: THREE.Group, mobile: boolean, anchor: AnchorFn): Lanterns {
   const base: LanternInstance[] = [];
   const C = L.corridor;
   let v = 0;
+  // corridors: one lantern per bay, hung from the eave purlin side of the bay
   for (const s of [-1, 1]) {
-    let k = 0;
-    for (let z = C.z1 - 1.2; z >= C.z0 + 0.5; z -= 1.5) {
-      base.push({ x: s * (C.inner - 0.55), y: 2.55, z, phase: rand() * 6.28, order: k * 0.9, variant: v++ % 3 });
-      k++;
+    for (let k = 0; k < C.cols.length - 1; k++) {
+      const z = (C.cols[k] + C.cols[k + 1]) / 2;
+      base.push({ x: s * 8.75, y: 2.55, z, phase: rand() * 6.28, order: k * 0.9, variant: v++ % 3 });
     }
   }
-  for (const x of [-6.5, -4.3, -1.6, 1.6, 4.3, 6.5]) base.push({ x, y: Math.abs(x) < 2 ? 3.95 : 3.45, z: L.gate.z1 + 0.15, phase: rand() * 6.28, order: 0.2 + Math.abs(x) * 0.15, variant: Math.abs(x) < 2 ? 0 : 1 });
+  for (const x of [-6.5, -4.3, -1.45, 1.45, 4.3, 6.5]) base.push({ x, y: Math.abs(x) < 2 ? 3.95 : 3.55, z: L.gate.z1 + 0.15, phase: rand() * 6.28, order: 0.2 + Math.abs(x) * 0.15, variant: Math.abs(x) < 2 ? 0 : 1 });
   for (const x of [-5.6, -2.8, 2.8, 5.6]) base.push({ x, y: L.terrace.h + 3.55, z: L.hall.verandah + 0.55, phase: rand() * 6.28, order: 4 + Math.abs(x) * 0.2, variant: x === 0 ? 2 : Math.abs(x) < 4 ? 1 : 0 });
   const n = base.length;
 
@@ -46,10 +54,9 @@ export function buildLanterns(mats: Mats, root: THREE.Group, mobile: boolean): L
   // turned wood: top crown + bottom ring, each a small lathe with beads
   const ringTop = new THREE.LatheGeometry([[0.0, 0.1], [0.06, 0.1], [0.07, 0.085], [0.125, 0.07], [0.135, 0.05], [0.13, 0.02], [0.115, 0.0], [0.0, 0.0]].map(([r, y]) => new THREE.Vector2(r, y)), 14).translate(0, Hh - 0.02, 0);
   const ringBot = new THREE.LatheGeometry([[0.0, 0.0], [0.11, 0.0], [0.13, 0.02], [0.135, 0.045], [0.12, 0.065], [0.06, 0.08], [0.0, 0.08]].map(([r, y]) => new THREE.Vector2(r, y)), 14).translate(0, -Hh - 0.06, 0);
-  const cord = new THREE.CylinderGeometry(0.006, 0.006, 0.62, 4).translate(0, Hh + 0.08 + 0.31, 0);
   const hook = new THREE.TorusGeometry(0.03, 0.006, 4, 10).translate(0, Hh + 0.1, 0);
   const finial = new THREE.CylinderGeometry(0.018, 0.03, 0.08, 8).translate(0, -Hh - 0.1, 0);
-  const capG = mergeGeometries([ringTop, ringBot, cord, hook, finial].map(strip))!;
+  const capG = mergeGeometries([ringTop, ringBot, hook, finial].map(strip))!;
   capG.computeVertexNormals();
 
   // tassel (流蘇): knot bead + flared bundle of strands (a ring of thin open cones) + top cord
@@ -81,5 +88,15 @@ export function buildLanterns(mats: Mats, root: THREE.Group, mobile: boolean): L
     mesh.frustumCulled = false;
     root.add(mesh);
   }
-  return { meshes, base };
+  // cords: measured up to the first eave / beam surface above each lantern (no floating lanterns)
+  const cordBase = Hh + 0.1;
+  const cordLen = base.map(b => {
+    const hit = anchor(b.x, b.y + cordBase, b.z);
+    return hit !== null && hit - (b.y + cordBase) < 2.2 ? Math.max(0.12, hit - (b.y + cordBase) + 0.02) : 0.62;
+  });
+  const cordG = strip(new THREE.CylinderGeometry(0.006, 0.006, 1, 4).translate(0, 0.5, 0));
+  const cord = new THREE.InstancedMesh(cordG, mats.lanternCap, n);
+  cord.frustumCulled = false;
+  root.add(cord);
+  return { meshes, base, cord, cordLen, cordBase };
 }

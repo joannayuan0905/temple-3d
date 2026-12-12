@@ -34,30 +34,30 @@ export const MOODS: Record<string, Mood> = {
   },
   dusk: {
     skyTop: c('#3e4a63'), skyHorizon: c('#d39a6a'), skyBottom: c('#5a4a44'), sunGlow: 0.5,
-    fog: c('#a88c7e'), fogDensity: 0.0085,
+    fog: c('#b98a72'), fogDensity: 0.0085,
     sunColor: c('#ffb57a'), sunIntensity: 3.4, sunElev: 0.2, sunAzim: 2.72,
-    hemiSky: c('#a3aec8'), hemiGround: c('#6e5a48'), hemiIntensity: 1.7,
+    hemiSky: c('#ffc99a'), hemiGround: c('#5a4232'), hemiIntensity: 1.45,
     lantern: 0.85, lanternLight: 3.0, interior: 7, doorGlow: 0.35,
     exposure: 1.15, toneMix: 1, warmth: 0.03, vignette: 0.28,
-    smoke: c('#b9b2ad'), hills: c('#4a4a58'), env: 0.32,
+    smoke: c('#cfc6bc'), hills: c('#55494a'), env: 0.32,
   },
   bluehour: {
     skyTop: c('#1f2a44'), skyHorizon: c('#8a6f74'), skyBottom: c('#30303a'), sunGlow: 0.22,
-    fog: c('#4f5466'), fogDensity: 0.012,
+    fog: c('#5e504a'), fogDensity: 0.011,
     sunColor: c('#e8987a'), sunIntensity: 1.3, sunElev: 0.08, sunAzim: 2.78,
-    hemiSky: c('#7c88b0'), hemiGround: c('#4a3e38'), hemiIntensity: 1.45,
+    hemiSky: c('#d9b898'), hemiGround: c('#4a3a2e'), hemiIntensity: 1.35,
     lantern: 1.2, lanternLight: 4.5, interior: 10, doorGlow: 0.8,
     exposure: 1.25, toneMix: 1, warmth: 0.02, vignette: 0.32,
-    smoke: c('#a6a4ad'), hills: c('#2c3242'), env: 0.2,
+    smoke: c('#c4bab0'), hills: c('#33303a'), env: 0.2,
   },
   night: {
     skyTop: c('#111a30'), skyHorizon: c('#3c4560'), skyBottom: c('#1c1f2a'), sunGlow: 0.0,
-    fog: c('#30374a'), fogDensity: 0.012,
+    fog: c('#3a3436'), fogDensity: 0.011,
     sunColor: c('#a9b8de'), sunIntensity: 1.3, sunElev: 0.8, sunAzim: 2.4,
-    hemiSky: c('#6a7aaa'), hemiGround: c('#43392f'), hemiIntensity: 1.8,
+    hemiSky: c('#b8a49a'), hemiGround: c('#3e3228'), hemiIntensity: 1.6,
     lantern: 1.3, lanternLight: 5.5, interior: 11, doorGlow: 1.0,
     exposure: 1.4, toneMix: 1, warmth: 0.0, vignette: 0.36,
-    smoke: c('#8e8c96'), hills: c('#1a1e2a'), env: 0.14,
+    smoke: c('#b4aaa2'), hills: c('#1e1e26'), env: 0.14,
   },
 };
 
@@ -158,11 +158,18 @@ export function createLights(scene: THREE.Scene, mobile: boolean) {
     return p;
   };
   const corridor = [point(-7.6, 2.3, 1.2, '#ff9a5a', 11), point(7.6, 2.3, 1.2, '#ff9a5a', 11)];
-  const interior = point(0, 2.5, -10.8, '#ffb46a', 12);
+  // short range so it cannot leak through the back wall onto the ground outside (point lights cast no shadow here)
+  const interior = point(0, 2.6, -10.4, '#ffb46a', 6.2);
   // soft warm fill from the open doors so the altar front (table skirt) never falls to black
   const hallFill = point(0, 1.55, -8.4, '#ffbf85', 6.5);
   const verandah = mobile ? null : point(0, 4.0, -5.2, '#ff9a5a', 9);
   const gate = mobile ? null : point(0, 3.4, 13.4, '#ff9a5a', 8);
-  const burner = mobile ? null : point(1.1, 2.6, 4.4, '#ffb070', 5);
-  return { sun, hemi, corridor, interior, hallFill, verandah, gate, burner };
+  // warm overhead light on the censer: lifts the ash, sticks and the smoke plumes out of the dusk
+  const burner = new THREE.SpotLight('#ffd9a0', 0, 9, 0.42, 0.75, 1.4);
+  burner.position.set(0.6, 6.4, 3.6);
+  burner.target.position.set(0, 1.6, 2.6);
+  scene.add(burner, burner.target);
+  // hall interior lamps (光明燈 wall): one shared, short-range warm fill
+  const lamps = mobile ? null : point(0, 2.4, -9.6, '#ffb25a', 5.5);
+  return { sun, hemi, corridor, interior, hallFill, verandah, gate, burner, lamps };
 }

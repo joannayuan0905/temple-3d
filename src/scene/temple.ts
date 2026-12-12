@@ -6,6 +6,7 @@ import { octPlinth, bracketSet, dragonColumn, coupletBoard, paintedBeam } from '
 import { buildLanterns, type Lanterns } from './lanterns';
 import { buildBurner } from './burner';
 import { buildShrine, type Shrine } from './shrine';
+import { buildInterior, buildBell } from './interior';
 export type { Lanterns };
 
 export interface FoldGroup {
@@ -38,6 +39,8 @@ export interface Temple {
   smokeOrigins: THREE.Vector3[];
   incenseTips: THREE.Mesh;
   shrine: Shrine;
+  hallContent: THREE.Group;
+  bell: ReturnType<typeof buildBell>;
 }
 
 type MatKey = keyof Mats;
@@ -52,6 +55,19 @@ function steps(b: Builder, x0: number, x1: number, zTop: number, zBottom: number
     b.add('stoneStep', box(x1 - x0, top - yBottom, Math.abs(zb - za) + 0.02, (x0 + x1) / 2, yBottom + (top - yBottom) / 2, (za + zb) / 2));
     void h;
   }
+}
+
+/** One wall system everywhere: brick dado up to 1.55 m (world), stone molding strip, plaster above,
+ * optional tile coping for free-standing compound walls. axis = direction the wall runs. */
+function wallRun(b: Builder, axis: 'x' | 'z', fixed: number, a0: number, a1: number, y0: number, top: number, t: number, coping: boolean) {
+  const len = Math.abs(a1 - a0), mid = (a0 + a1) / 2;
+  const D = Math.max(y0 + 0.6, 1.55);
+  const put = (key: MatKey, w: number, h: number, y: number, edges = true) =>
+    b.add(key, axis === 'z' ? box(w, h, len, fixed, y, mid) : box(len, h, w, mid, y, fixed), edges);
+  put('masonry', t, D - y0, (y0 + D) / 2);
+  put('plinth', t + 0.04, 0.08, D + 0.04, false);
+  put('plaster', t - 0.02, top - D - 0.08, (D + 0.08 + top) / 2);
+  if (coping) { put('roof', t + 0.28, 0.12, top + 0.06); put('ridge', 0.16, 0.1, top + 0.17, false); }
 }
 
 let MOBILE = false;
@@ -138,7 +154,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     steps(b, L.terraceSteps.x0, L.terraceSteps.x1, TR.z1, L.terraceSteps.z1, TR.h, 0, 6);
     // stone balustrade either side of the steps
     for (const s of [-1, 1]) {
-      const xa = s * 3.4, xb = s * 8.4;
+      const xa = s * 3.4, xb = s * 7.9;
       const n = 5;
       for (let i = 0; i <= n; i++) {
         const x = xa + (xb - xa) * (i / n);
@@ -153,43 +169,64 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     b.add('stoneStep', box(G.x1 - G.x0 + 0.8, G.platformH, G.z1 - G.z0, 0, G.platformH / 2, (G.z0 + G.z1) / 2));
     steps(b, L.steps.x0, L.steps.x1, G.z1, L.steps.z1, G.platformH, 0, 3);
     steps(b, L.steps.x0, L.steps.x1, G.z0, G.z0 - 0.9, G.platformH, 0, 3);
-    // corridor floors
+    // corridor platforms: same height as the gate platform (one continuous 台基), stone curb and one
+    // intermediate step along the courtyard edge
+    const P = C.floorH;
     for (const s of [-1, 1]) {
-      b.add('stoneStep', box(C.outer - C.inner + 0.6, 0.22, C.z1 - C.z0, s * (C.inner + C.outer - 0.6) / 2, 0.11, (C.z0 + C.z1) / 2));
+      b.add('stoneStep', box(C.outer + 0.3 - 7.8, P, G.z0 - C.z0, s * (7.8 + C.outer + 0.3) / 2, P / 2, (C.z0 + G.z0) / 2));
+      b.add('stoneStep', box(C.outer + 0.3 - (G.x1 + 0.4), P, C.z1 - G.z0, s * (G.x1 + 0.4 + C.outer + 0.3) / 2, P / 2, (G.z0 + C.z1) / 2));
+      b.add('plinth', box(0.14, 0.1, G.z0 - C.z0, s * 7.87, P - 0.05, (C.z0 + G.z0) / 2));
+      b.add('stoneStep', box(0.36, P / 2, G.z0 - C.z0 - 0.02, s * (7.8 - 0.18), P / 4, (C.z0 + G.z0) / 2));
     }
   });
 
   // ---------- side corridors (廊道) ----------
+  // One module with the gate: same platform, same column radius and 柱珠, painted bays, and a roof whose
+  // inner eave stays clear of the gate hall's side wall and runs *under* the gate's side eaves (過水).
+  const P = C.floorH;
+  const colH = 2.35;
   for (const s of [-1, 1]) {
     const pivotX = s * C.outer;
-    fold(s < 0 ? 'corridorL' : 'corridorR', [pivotX, 0.22, 0], 'z', s < 0 ? -Math.PI / 2 : Math.PI / 2, 1.45, 2.3, (b) => {
-      const y0 = 0.22, colH = 3.0;
-      for (let z = C.z1 - 0.6; z >= C.z0 + 0.2; z -= C.colStep) {
-        column(b, s * C.inner, y0, z, colH, 0.17);
-      }
-      // outer wall: masonry dado + dark wood upper with small windows
+    fold(s < 0 ? 'corridorL' : 'corridorR', [pivotX, P, 0], 'z', s < 0 ? -Math.PI / 2 : Math.PI / 2, 1.45, 2.3, (b) => {
+      for (const z of C.cols) column(b, s * C.inner, P, z, colH, 0.21);
       const len = C.z1 - C.z0;
       const zc = (C.z0 + C.z1) / 2;
-      b.add('masonry', box(0.32, 1.3, len, s * (C.outer - 0.16), y0 + 0.65, zc));
-      b.add('wood', box(0.26, 2.0, len, s * (C.outer - 0.16), y0 + 2.3, zc));
-      b.add('wood', box(0.26, 0.45, len, s * (C.outer - 0.16), y0 + 3.5, zc), false); // close the slit under the corridor eave
-      for (let z = C.z1 - 1.6; z > C.z0 + 1; z -= 2.1) b.add('door', box(0.05, 0.9, 1.1, s * (C.outer - 0.31), y0 + 2.0, z, false).applyMatrix4(new THREE.Matrix4()), false);
-      // beams
-      b.add('wood', box(0.28, 0.32, len, s * C.inner, y0 + colH + 0.52, zc));
-      const zs: number[] = [];
-      for (let z = C.z1 - 0.6; z >= C.z0 + 0.2; z -= C.colStep) zs.push(z);
-      paintedBays(b, zs, y0 + colH - 0.2, s * C.inner, 'z', 0.3, 0.18, 0.18);
-      for (let z = C.z1 - 0.6; z >= C.z0 + 0.2; z -= C.colStep) b.add('wood', box(C.outer - C.inner, 0.24, 0.2, s * (C.inner + C.outer) / 2, y0 + colH + 0.45, z));
-      // rear compound wall continuing to the hall
-      b.add('masonry', box(0.4, 2.7, 9.6, s * (C.outer - 0.2), 1.35, -10.6));
-      b.add('roof', box(0.7, 0.18, 9.8, s * (C.outer - 0.2), 2.75, -10.6));
+      const wallTop = 3.56; // meets the roof underside at the wall line
+      const wx = s * (C.outer - 0.16);
+      // outer wall (brick dado below, plaster above) + north end wall closing the compound corner
+      wallRun(b, 'z', wx, C.z0, C.z1, P, wallTop, 0.32, false);
+      wallRun(b, 'x', C.z1 - 0.16, s * G.x1, s * (C.outer - 0.32), P, wallTop, 0.32, false);
+      // lattice windows in the plaster band, one per bay
+      for (let i = 0; i < C.cols.length - 1; i++) {
+        const z = (C.cols[i] + C.cols[i + 1]) / 2;
+        b.add('door', box(0.05, 0.8, 1.1, s * (C.outer - 0.33), P + 2.05, z, false), false);
+        b.add('wood', box(0.08, 0.96, 0.08, s * (C.outer - 0.34), P + 2.05, z - 0.59), false);
+        b.add('wood', box(0.08, 0.96, 0.08, s * (C.outer - 0.34), P + 2.05, z + 0.59), false);
+        b.add('wood', box(0.08, 0.08, 1.26, s * (C.outer - 0.34), P + 2.49, z), false);
+        b.add('wood', box(0.1, 0.08, 1.26, s * (C.outer - 0.35), P + 1.61, z), false);
+      }
+      // eave purlin on the column line, running into the end walls at both ends
+      const yTop = P + colH + 0.47;
+      b.add('wood', box(0.24, 0.2, len, s * C.inner, yTop + 0.1, zc));
+      paintedBays(b, C.cols, P + colH - 0.2, s * C.inner, 'z', 0.3, 0.2, 0.2);
+      // tie beams (通樑) column → outer wall; the northern one starts at the gate's back column so the two
+      // frames read as one timber structure
+      for (const z of C.cols) {
+        const x0 = z === C.cols[0] ? 7.6 : C.inner;
+        b.add('wood', box(C.outer - 0.32 - x0, 0.24, 0.2, s * (x0 + C.outer - 0.32) / 2, P + colH + 0.3, z));
+      }
+      // corner pilaster where the purlin meets the north wall
+      b.add('vermilion', cyl(0.16, 0.17, colH + 0.47, s * C.inner, P, C.z1 - 0.36, 16), false);
+      b.add('plinth', octPlinth(0.16, s * C.inner, P, C.z1 - 0.36).geo);
+      // compound side wall from the corridor's south end to the rear wall (same height & materials)
+      wallRun(b, 'z', s * (C.outer - 0.2), -15.9, C.z0, 0, L.wall.h, 0.4, true);
     });
     // corridor roof — hinged at its outer eave, swings over like a lid
-    const ridgeX = s * (C.inner + C.outer) / 2;
-    const eaveX = s * (C.outer + 0.7);
-    fold(s < 0 ? 'corridorRoofL' : 'corridorRoofR', [eaveX, 3.4, 0], 'z', s < 0 ? Math.PI * 0.55 : -Math.PI * 0.55, 2.3, 3.0, (b) => {
-      addRoof(b, { half: (C.z1 - C.z0) / 2, oh: 0.55, d: 2.0, ridgeY: 4.75, eaveY: 3.35, lift: 0.3, ridgeW: 0.26, ridgeH: 0.4 },
-        M4(ridgeX, 0.22, (C.z0 + C.z1) / 2, Math.PI / 2), true, (C.z1 - C.z0) / 2);
+    const ridgeX = s * (C.eaveX + C.outer + 0.35) / 2;
+    const d = Math.abs(ridgeX) - C.eaveX;
+    fold(s < 0 ? 'corridorRoofL' : 'corridorRoofR', [s * (C.outer + 0.35), C.eaveY, 0], 'z', s < 0 ? Math.PI * 0.55 : -Math.PI * 0.55, 2.3, 3.0, (b) => {
+      addRoof(b, { half: (C.z1 - C.z0) / 2, oh: 0.12, d, ridgeY: C.ridgeY - P, eaveY: C.eaveY - P, lift: 0.12, ridgeW: 0.22, ridgeH: 0.32, ridgeTail: false },
+        M4(ridgeX, P, (C.z0 + C.z1) / 2, Math.PI / 2), true, (C.z1 - C.z0) / 2);
     });
   }
 
@@ -224,15 +261,8 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     // close the facade up to the underside of the roofs (was open void between wall top and rafters)
     seg(-3.3, 3.3, wallH + 0.6, 6.9, 'wood');
     for (const s of [-1, 1]) seg(s * 3.3, s * G.x1, 3.8, 5.8, 'wood');
-    // gate-hall side walls between front and back columns + compound corner walls out to the corridors
-    for (const s of [-1, 1]) {
-      const sx = s * 7.85, sz0 = G.backCols, sz1 = G.frontCols;
-      b.add('masonry', box(0.3, 1.3, sz1 - sz0, sx, gY + 0.65, (sz0 + sz1) / 2));
-      b.add('wood', box(0.26, 2.5, sz1 - sz0, sx, gY + 2.55, (sz0 + sz1) / 2));
-      b.add('masonry', box(C.outer - G.x1 + 0.2, 2.93, wt, s * (G.x1 + C.outer) / 2, 1.465, wz));
-      b.add('roof', box(C.outer - G.x1 + 0.5, 0.18, 0.7, s * (G.x1 + C.outer) / 2, 3.02, wz));
-      b.add('masonry', box(0.32, 2.93, wz - C.z1 + 0.2, s * (C.outer - 0.16), 1.465, (wz + C.z1) / 2 - 0.1));
-    }
+    // gate-hall side walls between front and back columns (same dado / plaster system as the corridors)
+    for (const s of [-1, 1]) wallRun(b, 'z', s * 7.85, G.backCols, G.frontCols, gY, gY + 3.8, 0.3, false);
     // door frame stone lintel & threshold
     b.add('plinth', box(G.centerHalf * 2 + 0.4, 0.22, wt + 0.1, 0, gY + 3.6, wz));
     b.add('plinth', box(G.centerHalf * 2, 0.16, wt + 0.12, 0, gY + 0.08, wz));
@@ -265,6 +295,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
   // ---------- main hall (正殿) ----------
   const hY = TR.h;
   let shrine!: Shrine;
+  let bell!: ReturnType<typeof buildBell>;
   const hallContent = fold('hall', [0, hY, H.back], 'x', Math.PI / 2, 1.7, 2.6, (b, content) => {
     const colH = 4.0;
     for (const x of H.cols) column(b, x, hY, H.verandah, colH, 0.23,
@@ -318,6 +349,9 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     for (let z = -8.4; z > H.back; z -= 1.4) b.add('wood', box(H.x1 - H.x0 - 0.6, 0.28, 0.22, 0, hY + 5.9, z), false);
     // 神龕・神像・供桌 (see shrine.ts) — merged into this fold so it rises with the hall
     shrine = buildShrine(b, content, mats, hY, MOBILE);
+    shrine.bounds.push(...buildInterior(b, content, hY, shrine.altar, MOBILE));
+    bell = buildBell(b, content, mats.bronze, hY);
+    shrine.bounds.push(bell.bounds);
     // front skirt roof (lower eave of the double-eave hall) + back skirt
     addRoof(b, { half: 7.6, oh: 0.6, d: 2.6, ridgeY: 5.75, eaveY: 4.75, lift: 0.4, sides: 1, ridgeTail: false }, M4(0, hY, H.front), false);
     addRoof(b, { half: 7.6, oh: 0.6, d: 1.6, ridgeY: 5.75, eaveY: 5.05, lift: 0.3, sides: 1, ridgeTail: false }, M4(0, hY, H.back, Math.PI), false);
@@ -356,8 +390,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
 
   // rear compound wall
   fold('rearWall', [0, 0, -15.5], 'x', -Math.PI / 2, 1.8, 2.5, (b) => {
-    b.add('masonry', box(22.4, 2.6, 0.4, 0, 1.3, -15.7));
-    b.add('roof', box(22.8, 0.18, 0.7, 0, 2.68, -15.7));
+    wallRun(b, 'x', -15.7, -C.outer, C.outer, 0, L.wall.h, 0.4, true);
   });
 
   // ---------- 天公爐 ----------
@@ -368,9 +401,21 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
   });
 
   // ---------- lanterns ----------
-  const lanterns = buildLanterns(mats, root, mobile);
+  // anchor every lantern cord to the first eave / beam surface above it (folds are still flat-out here,
+  // i.e. in their final assembled pose, so a plain raycast against the built meshes is exact)
+  root.updateMatrixWorld(true);
+  const anchorTargets: THREE.Object3D[] = [];
+  root.traverse(o => { if ((o as THREE.Mesh).isMesh && ['roofUnder', 'wood', 'paintedBeam', 'woodLight', 'plaqueGate', 'plaqueHall'].includes(o.name)) anchorTargets.push(o); });
+  const rc = new THREE.Raycaster();
+  rc.far = 2.5;
+  const anchor = (x: number, y: number, z: number) => {
+    rc.set(new THREE.Vector3(x, y, z), new THREE.Vector3(0, 1, 0));
+    const hit = rc.intersectObjects(anchorTargets, false)[0];
+    return hit ? hit.point.y : null;
+  };
+  const lanterns = buildLanterns(mats, root, mobile, anchor);
 
-  return { root, folds, hallDoors, lanterns, burnerTop: burner.top, smokeOrigins: burner.smokeOrigins, incenseTips: burner.tips, shrine };
+  return { root, folds, hallDoors, lanterns, burnerTop: burner.top, smokeOrigins: burner.smokeOrigins, incenseTips: burner.tips, shrine, hallContent, bell };
 }
 
 function addRoofGableOnly(b: Builder, x: number, y: number, zc: number, ridgeY: number, eaveY: number, d: number) {

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Mats } from '../materials';
 import { rand } from '../textures';
 import { box, cyl, roofGeo, type Builder } from './geo';
@@ -19,9 +18,9 @@ export interface Shrine {
   rim: THREE.PointLight;     // contour light behind the figure
   flames: THREE.Vector3[];   // candle flame positions (world, before fold transform)
   bounds: { x0: number; x1: number; z0: number; z1: number }[]; // collision footprints
+  altar: { ty1: number; tz1: number; ty2: number; tz2: number }; // table tops (y) and centres (z)
 }
 
-const strip = (g: THREE.BufferGeometry) => { const n = g.index ? g.toNonIndexed() : g; if (n.attributes.uv) n.deleteAttribute('uv'); return n; };
 
 // ------------------------------------------------------------------------------------------------
 // Statue: 關聖帝君坐像 GLB (TRELLIS, image-to-3D; carries its own carved throne). Local frame of the
@@ -259,16 +258,12 @@ export function buildShrine(b: Builder, content: THREE.Group, _mats: Mats, hY: n
     }
   }
   // offerings on the lower table: fruit plates, 籤筒, 筊杯, small censer
-  const fruitParts: THREE.BufferGeometry[] = [];
   for (const s of [-1, 1]) {
     const x = s * 0.45, z = tz2 - 0.05;
     b.add('gilt', lathe([[0, 0], [0.06, 0], [0.05, 0.05], [0.16, 0.07], [0.17, 0.085], [0, 0.085]], 18, x, ty2, z), false);
     const pile: [number, number, number][] = [[-0.06, 0, -0.04], [0.06, 0, -0.04], [0, 0, 0.06], [0, 0.07, 0]];
-    for (const [ox, oy, oz] of pile) fruitParts.push(strip(new THREE.SphereGeometry(0.055, 12, 9).scale(1, 0.92, 1).translate(x + ox, ty2 + 0.13 + oy, z + oz)));
+    for (const [ox, oy, oz] of pile) b.add('fruit', new THREE.SphereGeometry(0.055, 12, 9).scale(1, 0.92, 1).translate(x + ox, ty2 + 0.13 + oy, z + oz), false);
   }
-  const fruit = new THREE.Mesh(mergeGeometries(fruitParts)!, new THREE.MeshStandardMaterial({ color: '#a9622a', roughness: 0.82 }));
-  fruit.castShadow = true;
-  content.add(fruit);
   {
     // 籤筒: bamboo tube with fortune sticks
     const x = 0.98, z = tz2 - 0.08;
@@ -279,21 +274,13 @@ export function buildShrine(b: Builder, content: THREE.Group, _mats: Mats, hY: n
       const g = new THREE.BoxGeometry(0.008, 0.36, 0.003).rotateZ((rand() - 0.5) * 0.25).rotateX((rand() - 0.5) * 0.25);
       b.add('woodLight', g.translate(x + Math.cos(a) * r, ty2 + 0.2 + rand() * 0.04, z + Math.sin(a) * r), false);
     }
-    // 筊杯: a pair of crescent blocks, red lacquer, one flat-side up
-    for (const [ox, flip] of [[-0.95, 0], [-0.8, 1]] as const) {
-      const s = new THREE.Shape();
-      s.absarc(0, 0, 0.07, 0, Math.PI, false);
-      s.absarc(0, 0.012, 0.045, Math.PI, 0, true);
-      const g = new THREE.ExtrudeGeometry(s, { depth: 0.035, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 2, curveSegments: 10 });
-      g.rotateX(-Math.PI / 2 + (flip ? Math.PI : 0)).rotateY(0.4 + flip * 0.9);
-      b.add('candleWax', g.translate(ox, ty2 + 0.012 + flip * 0.035, tz2 + 0.12), false);
-    }
+    // (筊杯 are interactive: see jiaobei.ts)
     // small incense pot with three sticks
     b.add('bronze', lathe([[0, 0], [0.07, 0], [0.09, 0.05], [0.09, 0.09], [0.1, 0.1], [0, 0.1]], 16, 0, ty2, tz2 + 0.1), false);
   }
   // ---- kneeling cushions (拜墊) ----
-  for (const s of [-1, 1]) {
-    const x = s * 0.72, z = tz2 + 1.35;
+  for (const x of [-0.95, 0, 0.95]) {
+    const z = tz2 + 1.6;
     b.add('cushion', lathe([[0, 0], [0.27, 0], [0.31, 0.03], [0.32, 0.07], [0.3, 0.12], [0.24, 0.145], [0, 0.15]], 28, x, y0, z), false);
     b.add('gilt', new THREE.TorusGeometry(0.315, 0.01, 5, 32).rotateX(Math.PI / 2).translate(x, y0 + 0.075, z), false);
     b.add('gilt', new THREE.TorusGeometry(0.12, 0.008, 5, 24).rotateX(Math.PI / 2).translate(x, y0 + 0.148, z), false);
@@ -314,5 +301,5 @@ export function buildShrine(b: Builder, content: THREE.Group, _mats: Mats, hY: n
     { x0: -tW1 / 2 - 0.1, x1: tW1 / 2 + 0.1, z0: tz1 - 0.42, z1: tz1 + 0.42 },
     { x0: -tW2 / 2 - 0.1, x1: tW2 / 2 + 0.1, z0: tz2 - 0.42, z1: tz2 + 0.45 },
   ];
-  return { statue, key, rim, flames, bounds };
+  return { statue, key, rim, flames, bounds, altar: { ty1, tz1, ty2, tz2 } };
 }

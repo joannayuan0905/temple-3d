@@ -9,6 +9,7 @@ import { lathe, taperTube } from './craft';
 // curved beast legs ending in paws, upright cloud ears, on an octagonal granite pedestal.
 // Open top filled with ash, incense bundles and faint ember glow.
 
+
 const strip = (g: THREE.BufferGeometry) => { const n = g.index ? g.toNonIndexed() : g; if (n.attributes.uv) n.deleteAttribute('uv'); return n; };
 
 export function buildBurner(b: Builder, content: THREE.Group, _mats: Mats, bx: number, bz: number, mobile: boolean) {
@@ -106,37 +107,84 @@ export function buildBurner(b: Builder, content: THREE.Group, _mats: Mats, bx: n
     }
   }
 
-  // ---- ash bed, incense bundles & embers ----
-  b.add('ash', lathe([[0, 0.06], [0.3, 0.05], [0.5, 0.02], [0.57, 0.0], [0.57, -0.04], [0, -0.04]], seg, bx, y0 + 0.7, bz), false);
+  // ---- ash bed (textured 香灰), planted incense sticks (instanced) & breathing embers ----
+  b.add('ashBed', lathe([[0, 0.06], [0.3, 0.05], [0.5, 0.02], [0.57, 0.0], [0.57, -0.04], [0, -0.04]], seg, bx, y0 + 0.7, bz), false);
   const ashY = y0 + 0.76;
-  const sticks: THREE.BufferGeometry[] = [];
-  const tips: THREE.BufferGeometry[] = [];
-  const smokeOrigins: THREE.Vector3[] = [];
-  const bundles = [[-0.18, 0.05], [0.12, -0.14], [0.2, 0.16], [-0.04, 0.24], [-0.24, -0.18]];
-  for (const [ox, oz] of bundles) {
-    const cnt = 3 + Math.floor(rand() * 4);
-    const lean = (rand() - 0.5) * 0.18;
-    for (let k = 0; k < cnt; k++) {
-      const x = bx + ox + (rand() - 0.5) * 0.04, z = bz + oz + (rand() - 0.5) * 0.04;
-      const hh = 0.22 + rand() * 0.2;
-      const g = new THREE.CylinderGeometry(0.0045, 0.0045, hh, 4);
-      g.translate(0, hh / 2, 0).rotateZ(lean + (rand() - 0.5) * 0.08).rotateX((rand() - 0.5) * 0.12);
-      g.translate(x, ashY - 0.02, z);
-      sticks.push(strip(g));
-      const tip = new THREE.Vector3(x - Math.sin(lean) * hh, ashY - 0.02 + Math.cos(lean) * hh, z);
-      tips.push(new THREE.SphereGeometry(0.008, 6, 4).translate(tip.x, tip.y, tip.z));
-      if (k === 0) smokeOrigins.push(tip.clone());
-    }
+  const incense = plantIncense(content, bx, ashY, bz, mobile ? 34 : 54);
+  return { top: new THREE.Vector3(bx, ashY + 0.3, bz), smokeOrigins: incense.plumes, tips: incense.tips, ashY };
+}
+
+/** Shared ember material: unlit #ff5a1f tips whose brightness breathes per stick (instanced or merged). */
+let emberMat: THREE.MeshBasicMaterial | null = null;
+export const emberU = { uTime: { value: 0 }, uOn: { value: 0 } };
+export function getEmberMat() {
+  if (emberMat) return emberMat;
+  const m = new THREE.MeshBasicMaterial({ color: '#ff5a1f' });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = emberU.uTime; sh.uniforms.uOn = emberU.uOn;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime; varying float vGlow;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec3 ep = (modelMatrix * vec4(position, 1.0)).xyz;
+        #ifdef USE_INSTANCING
+          ep = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        #endif
+        float eh = fract(sin(dot(floor(ep.xz * 211.0), vec2(12.9898, 78.233))) * 43758.5453);
+        float sp = 0.62 + eh * 0.55; // one soft breath every ~0.8–1.7 s
+        vGlow = 0.78 + 0.22 * sin(uTime * 3.1416 * sp * 1.6 + eh * 40.0) + 0.06 * sin(uTime * 7.3 + eh * 17.0);`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uOn; varying float vGlow;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb *= mix(0.25, 2.4 * vGlow, uOn);`);
+  };
+  m.customProgramCacheKey = () => 'ember';
+  emberMat = m;
+  return m;
+}
+
+let stickMat: THREE.MeshStandardMaterial | null = null;
+export function getStickMat() {
+  return stickMat ??= new THREE.MeshStandardMaterial({ color: '#7a3a22', roughness: 0.85 });
+}
+
+/** InstancedMesh incense: slender sticks (r 1.5 mm, h ≈ 0.28 m, tilt ±6°) in a few clusters + stray sticks. */
+function plantIncense(content: THREE.Group, bx: number, ashY: number, bz: number, count: number) {
+  const stickG = new THREE.CylinderGeometry(0.0015, 0.0015, 1, 5, 1).translate(0, 0.5, 0);
+  const tipG = new THREE.SphereGeometry(0.0024, 6, 4).scale(1, 2.6, 1);
+  const sticks = new THREE.InstancedMesh(stickG, getStickMat(), count);
+  const tips = new THREE.InstancedMesh(tipG, getEmberMat(), count + 14);
+  sticks.castShadow = false; tips.castShadow = false;
+  const clusters: [number, number][] = [[-0.16, 0.06], [0.13, -0.12], [0.18, 0.17], [-0.06, -0.24], [-0.02, 0.27]];
+  const plumes: THREE.Vector3[] = [];
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+  const top = new THREE.Vector3();
+  const tipPos = clusters.map(() => new THREE.Vector3());
+  const tipN = clusters.map(() => 0);
+  for (let i = 0; i < count; i++) {
+    const ci = i % (clusters.length + 1);
+    let x: number, z: number;
+    if (ci < clusters.length) { const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * 0.075; x = clusters[ci][0] + Math.cos(a) * r; z = clusters[ci][1] + Math.sin(a) * r; }
+    else { const a = rand() * Math.PI * 2, r = 0.1 + rand() * 0.36; x = Math.cos(a) * r; z = Math.sin(a) * r; }
+    const h = 0.28 + (rand() - 0.5) * 0.08;
+    const tilt = THREE.MathUtils.degToRad((rand() * 2 - 1) * 6), dir = rand() * Math.PI * 2;
+    e.set(Math.cos(dir) * tilt, 0, Math.sin(dir) * tilt);
+    q.setFromEuler(e);
+    p.set(bx + x, ashY - 0.03, bz + z);
+    m.compose(p, q, sc.set(1, h, 1));
+    sticks.setMatrixAt(i, m);
+    top.set(0, h, 0).applyQuaternion(q).add(p);
+    m.compose(top, q, sc.set(1, 1, 1));
+    tips.setMatrixAt(i, m);
+    if (ci < clusters.length) { tipPos[ci].add(top); tipN[ci]++; }
   }
-  // embers glowing in the ash at the stick bases (MeshBasic: unlit, small and dim)
-  for (let i = 0; i < 26; i++) {
-    const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * 0.45;
-    tips.push(new THREE.SphereGeometry(0.006 + rand() * 0.01, 5, 4).scale(1, 0.4, 1).translate(bx + Math.cos(a) * r, ashY - 0.005 - r * 0.08, bz + Math.sin(a) * r));
+  // a few embers glowing in the ash (fallen ends)
+  for (let i = 0; i < 14; i++) {
+    const a = rand() * Math.PI * 2, r = 0.08 + Math.sqrt(rand()) * 0.4;
+    m.compose(p.set(bx + Math.cos(a) * r, ashY - 0.004 - r * 0.07, bz + Math.sin(a) * r), q.identity(), sc.set(1.6, 0.35, 1.6));
+    tips.setMatrixAt(count + i, m);
   }
-  const stickMat = new THREE.MeshStandardMaterial({ color: '#5a2a1c', roughness: 0.9 });
-  const stickMesh = new THREE.Mesh(mergeGeometries(sticks)!, stickMat);
-  content.add(stickMesh);
-  const tipsMesh = new THREE.Mesh(mergeGeometries(tips.map(strip))!, new THREE.MeshBasicMaterial({ color: '#ff7a3a', toneMapped: true }));
-  content.add(tipsMesh);
-  return { top: new THREE.Vector3(bx, ashY + 0.3, bz), smokeOrigins, tips: tipsMesh, ashY };
+  clusters.forEach((_, i) => { if (tipN[i]) plumes.push(tipPos[i].divideScalar(tipN[i])); });
+  sticks.computeBoundingSphere(); tips.computeBoundingSphere();
+  content.add(sticks, tips);
+  return { plumes, tips };
 }

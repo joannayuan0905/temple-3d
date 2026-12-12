@@ -99,11 +99,12 @@ export function createFloorplanTexture(mobile: boolean, maxAniso: number) {
   // corridors
   for (const s of [-1, 1]) {
     poche(s * (C.outer - 0.32), C.z0, s * C.outer, C.z1);
+    poche(s * G.x1, C.z1 - 0.32, s * C.outer, C.z1);
     line([[s * C.inner, C.z0], [s * C.inner, C.z1]], 1, 'rgba(34,30,26,0.4)', [4, 6]);
-    for (let z = C.z1 - 0.6; z >= C.z0 + 0.2; z -= C.colStep) dot(s * C.inner, z, 0.2);
-    line([[s * (C.inner - 0.6), C.z0 - 0.5], [s * (C.inner - 0.6), C.z1 + 0.5]], 1.2, 'rgba(34,30,26,0.5)', [10, 8]);
-    for (let z = C.z1 - 1.2; z >= C.z0 + 0.5; z -= 1.5) dot(s * (C.inner - 0.55), z, 0.13, VERM);
-    poche(s * (C.outer - 0.4), -15.4, s * C.outer, -5.8);
+    for (const z of C.cols) dot(s * C.inner, z, 0.2);
+    line([[s * C.eaveX, C.z0 - 0.2], [s * C.eaveX, C.z1 + 0.2]], 1.2, 'rgba(34,30,26,0.5)', [10, 8]);
+    for (let i = 0; i < C.cols.length - 1; i++) dot(s * 8.75, (C.cols[i] + C.cols[i + 1]) / 2, 0.13, VERM);
+    poche(s * (C.outer - 0.4), -15.9, s * C.outer, C.z0);
     text(s < 0 ? '西廊' : '東廊', s * (C.inner + C.outer) / 2 + s * 0.1, 1.2, 40, INK, 'center', true);
   }
   poche(-11, -15.9, 11, -15.5);
@@ -234,7 +235,6 @@ export function createFloorplanTexture(mobile: boolean, maxAniso: number) {
     rect(x0, z0, x1, z1, 2.4); rect(x0 + 0.25, z0 + 0.25, x1 - 0.25, z1 - 0.25, 1);
     text('靜檐　平面圖', x0 + 1.0, z0 + 1.5, 46, INK, 'left');
     text('比例　一比二百　　單位　公尺', x0 + 1.0, z0 + 3.2, 24, INK, 'left');
-    text('丙午年冬　墨線初稿', x0 + 1.0, z0 + 4.6, 24, 'rgba(34,30,26,0.7)', 'left');
     const [sx, sy] = w2p(x1 - 2.6, z0 + 1.0);
     const sz = m2p(2.0);
     ctx.fillStyle = VERM; ctx.globalAlpha = 0.9; ctx.fillRect(sx, sy, sz, sz); ctx.globalAlpha = 1;

@@ -173,6 +173,12 @@ export interface Mats {
   leaf: THREE.MeshStandardMaterial;
   bamboo: THREE.MeshStandardMaterial;
   bambooLeaf: THREE.MeshStandardMaterial;
+  plaster: THREE.MeshStandardMaterial;
+  porcelain: THREE.MeshStandardMaterial;
+  flower: THREE.MeshStandardMaterial;
+  fruit: THREE.MeshStandardMaterial;
+  lampGlow: THREE.MeshStandardMaterial;
+  ashBed: THREE.MeshStandardMaterial;
   edge: THREE.ShaderMaterial;
 }
 
@@ -216,15 +222,18 @@ export function createMaterials(mobile: boolean): Mats {
   bk.map.repeat.set(0.6, 0.6); bk.normal.repeat.set(0.6, 0.6);
   const cp1 = T.couplet('檐下清風留古意'), cp2 = T.couplet('爐前細煙證初心');
   const pqH = T.plaque('心安處'), pqG = T.plaque('靜檐');
+  const ashBed = T.ashBed(mobile ? 256 : 512);
 
   const m: Mats = {
     stone: std({ ...P(graniteSlab, 0.9), roughness: 1, color: '#d6d0c6' }, { ground: true }),
-    courtGround: std({ ...P(graniteSlab, 0.9), roughness: 1, color: '#cfc9be' }, { ground: true }),
+    // warm sandstone: tint chosen so albedo × map averages ≈ #5a4c40
+    courtGround: std({ map: graniteSlab.map, normalMap: graniteSlab.normalMap, normalScale: new THREE.Vector2(0.6, 0.6), aoMap: graniteSlab.arm, roughness: 0.92, metalness: 0 }, { ground: true }),
     stoneStep: std({ ...P(graniteFine, 1.0), roughness: 1, color: '#c9c3b8' }),
     granite: std({ ...P(graniteFine, 1.2), roughness: 1, color: '#a9a49c' }),
     graniteCol: std({ ...P(retile(graniteFine, 1.0, 2.0), 1.0), roughness: 1, color: '#9d9890' }),
     plinth: std({ ...P(graniteFine, 1.1), roughness: 1, color: '#9a948b' }),
-    wood: std({ ...P(darkWood, 1.0), roughness: 1, color: '#7d6a5c' }),
+    // brackets, beams, joinery: warm aged cypress (#5b3524 on average), never near-black
+    wood: std({ map: darkWood.map, normalMap: darkWood.normalMap, normalScale: new THREE.Vector2(0.8, 0.8), aoMap: darkWood.arm, roughness: 0.7, metalness: 0 }),
     woodLight: std({ ...P(fineWood, 1.0), roughness: 1, color: '#c8a98e' }),
     vermilion: std({ map: lq.map, normalMap: lqWood.normalMap, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: lq.rough, roughness: 0.62, color: '#ffffff' }),
     roof: std({ ...P(roofT, 1.3), roughness: 0.95, metalness: 0.0, color: '#8c8580' }, { clayTint: new THREE.Color(0.86, 0.84, 0.80) }),
@@ -261,8 +270,16 @@ export function createMaterials(mobile: boolean): Mats {
     leaf: std({ color: '#3d4a33', roughness: 0.8, side: THREE.DoubleSide }),
     bamboo: std({ color: '#6f7a4c', roughness: 0.55 }),
     bambooLeaf: std({ color: '#4a5a36', roughness: 0.8, side: THREE.DoubleSide }),
+    plaster: std({ normalMap: graniteFine.normalMap, normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.92, color: '#d8cfc0' }),
+    porcelain: std({ color: '#efe9dc', roughness: 0.32, metalness: 0 }),
+    flower: std({ color: '#c8482e', roughness: 0.7, side: THREE.DoubleSide }),
+    fruit: std({ color: '#c9782c', roughness: 0.62 }),
+    lampGlow: std({ color: '#f2c27a', emissive: new THREE.Color('#ffb25a'), emissiveIntensity: 0, roughness: 0.5 }),
+    ashBed: std({ map: ashBed.map, normalMap: ashBed.normal, roughness: 1.0, color: '#ffffff' }),
     edge: makeEdgeMat(),
   };
+  m.courtGround.color.setRGB(1.32, 0.93, 0.66, THREE.LinearSRGBColorSpace);
+  m.wood.color.setRGB(0.92, 1.41, 1.9, THREE.LinearSRGBColorSpace);
   return m;
 }
 
