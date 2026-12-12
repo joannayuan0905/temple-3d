@@ -77,7 +77,7 @@ export const JUMPS: { name: string; pose: () => Pose }[] = [
   { name: '廟埕', pose: () => pose(-3.6, 7.0, 1.4, 2.0, -3) },
   { name: '天公爐', pose: () => pose(1.7, 5.0, 0, 1.7, 2.6) },
   { name: '側廊', pose: () => pose(9.7, 5.0, 9.7, 2.0, -3) },
-  { name: '正殿', pose: () => pose(0, -8.6, 0, 2.2, -12.5) },
+  { name: '正殿', pose: () => pose(0, -7.95, 0, 2.4, -12.5) }, // just inside the door, clear of the 跪凳
 ];
 
 export type Zone = '三川門' | '廟埕' | '天公爐' | '側廊' | '正殿' | '神桌' | '';
@@ -153,7 +153,12 @@ export class FirstPerson {
     const g1 = groundY(x, z);
     return g1 - g0 <= STEP_UP && g0 - g1 <= MAX_DROP;
   }
+  /** Move by (dx, dz) in ≤ 0.15 m sub-steps so a long frame (low fps) can never tunnel through a thin wall. */
   private move(dx: number, dz: number) {
+    const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.15));
+    for (let i = 0; i < n; i++) this.moveStep(dx / n, dz / n);
+  }
+  private moveStep(dx: number, dz: number) {
     const g0 = groundY(this.pos.x, this.pos.z);
     const tryP = (mx: number, mz: number) => {
       const p = this.resolve(new THREE.Vector2(this.pos.x + mx, this.pos.z + mz));

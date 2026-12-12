@@ -30,7 +30,7 @@
         else if (t === window || !t) fail('程式發生錯誤，畫面無法顯示：' + (e.message || '未知錯誤'));
       }, true);
       addEventListener('unhandledrejection', function (e) { fail('載入時發生錯誤：' + ((e.reason && e.reason.message) || e.reason || '未知錯誤')); });
-      setTimeout(function () { fail('載入時間過長。若一直停在這裡，請重新整理頁面，或改用其他瀏覽器。'); }, 60000);
+      setTimeout(function () { fail("載入時間過長。若一直停在這裡，請重新整理頁面，或改用其他瀏覽器。"); }, 25000);
     })();
   </script>
 </head>

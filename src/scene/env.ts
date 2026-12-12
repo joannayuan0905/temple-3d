@@ -158,10 +158,20 @@ export function createLights(scene: THREE.Scene, mobile: boolean) {
     return p;
   };
   const corridor = [point(-7.6, 2.3, 1.2, '#ff9a5a', 11), point(7.6, 2.3, 1.2, '#ff9a5a', 11)];
-  // short range so it cannot leak through the back wall onto the ground outside (point lights cast no shadow here)
-  const interior = point(0, 2.6, -10.4, '#ffb46a', 6.2);
-  // soft warm fill from the open doors so the altar front (table skirt) never falls to black
-  const hallFill = point(0, 1.55, -8.4, '#ffbf85', 6.5);
+  // Hall interior. None of these lights casts shadows, so each one is shaped so that its range / cone can't
+  // reach any surface outside the hall that faces it: the ground behind the back wall (z < −14), the rear
+  // compound wall, or the terrace beyond the side walls (|x| > 7.5).
+  // · candle light on the altar: a wide SpotLight from in front of the tables, aimed at the shrine.
+  //   Nearest outside point it could hit is the ground at (0, 0, −14): 6.2 m away > distance 5.0.
+  const interior = new THREE.SpotLight('#ffb46a', 0, 5.0, 1.0, 1.0, 2);
+  interior.position.set(0, 3.6, -8.9);
+  interior.target.position.set(0, 1.7, -11.4);
+  scene.add(interior, interior.target);
+  /** the spot sits ~2.5× farther from the altar than the old point light did: scale the mood value */
+  const interiorGain = 2.5;
+  // · soft warm fill from the open doors so the altar front (table skirt) never falls to black.
+  //   (0, 0, −14) is 6.0 m away > 5.6; the side terraces are > 7.5 m away.
+  const hallFill = point(0, 1.55, -8.2, '#ffbf85', 5.6);
   const verandah = mobile ? null : point(0, 4.0, -5.2, '#ff9a5a', 9);
   const gate = mobile ? null : point(0, 3.4, 13.4, '#ff9a5a', 8);
   // warm overhead light on the censer: lifts the ash, sticks and the smoke plumes out of the dusk
@@ -169,7 +179,14 @@ export function createLights(scene: THREE.Scene, mobile: boolean) {
   burner.position.set(0.6, 6.4, 3.6);
   burner.target.position.set(0, 1.6, 2.6);
   scene.add(burner, burner.target);
-  // hall interior lamps (光明燈 wall): one shared, short-range warm fill
-  const lamps = mobile ? null : point(0, 2.4, -9.6, '#ffb25a', 5.5);
-  return { sun, hemi, corridor, interior, hallFill, verandah, gate, burner, lamps };
+  // · 光明燈 wall spill (虎邊, west): a SpotLight just in front of the wall shining INTO the hall (+x).
+  //   Everything behind the wall (x < −7.5) or behind the back wall lies outside its 57° cone.
+  let lamps: THREE.SpotLight | null = null;
+  if (!mobile) {
+    lamps = new THREE.SpotLight('#ffb054', 0, 4.6, 1.0, 1.0, 2);
+    lamps.position.set(-6.45, 2.2, -11.3);
+    lamps.target.position.set(-3.0, 1.0, -10.6);
+    scene.add(lamps, lamps.target);
+  }
+  return { sun, hemi, corridor, interior, interiorGain, hallFill, verandah, gate, burner, lamps };
 }

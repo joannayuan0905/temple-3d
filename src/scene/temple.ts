@@ -7,6 +7,7 @@ import { buildLanterns, type Lanterns } from './lanterns';
 import { buildBurner } from './burner';
 import { buildShrine, type Shrine } from './shrine';
 import { buildInterior, buildBell } from './interior';
+import { buildHallA, type HallA } from './hallA';
 export type { Lanterns };
 
 export interface FoldGroup {
@@ -41,6 +42,8 @@ export interface Temple {
   shrine: Shrine;
   hallContent: THREE.Group;
   bell: ReturnType<typeof buildBell>;
+  /** 正殿 Direction A furnishings: swaying 宮燈, 拜墊 / 跪凳 footprints, 筊 resting spots */
+  hallA: HallA;
 }
 
 type MatKey = keyof Mats;
@@ -71,7 +74,7 @@ function wallRun(b: Builder, axis: 'x' | 'z', fixed: number, a0: number, a1: num
 }
 
 let MOBILE = false;
-interface ColOpts { dragon?: 1 | -1; couplet?: 'coupletA' | 'coupletB' }
+interface ColOpts { dragon?: 1 | -1; couplet?: 'coupletA' | 'coupletB' | 'coupletZ' | 'coupletY' }
 
 /** Column: octagonal granite 柱珠 → lacquered cypress shaft (or carved granite dragon column) → layered 斗拱. */
 function column(b: Builder, x: number, y: number, z: number, h: number, r = 0.21, o: ColOpts = {}) {
@@ -296,6 +299,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
   const hY = TR.h;
   let shrine!: Shrine;
   let bell!: ReturnType<typeof buildBell>;
+  let hallA!: HallA;
   const hallContent = fold('hall', [0, hY, H.back], 'x', Math.PI / 2, 1.7, 2.6, (b, content) => {
     const colH = 4.0;
     for (const x of H.cols) column(b, x, hY, H.verandah, colH, 0.23,
@@ -303,7 +307,8 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     // wall columns at the front wall line
     for (const x of H.cols) b.add('vermilion', cyl(0.22, 0.23, 4.6, x, hY, H.front, 14), false);
     // interior columns
-    for (const x of [-4.2, 4.2]) for (const z of [-9.8, -12.2]) column(b, x, hY, z, 5.4, 0.22, z > -10 ? { couplet: x > 0 ? 'coupletA' : 'coupletB' } : {});
+    // (front pair carries the 關聖帝君 couplet: 上聯「忠貫日月」on the 龍邊 = viewer's right facing the altar)
+    for (const x of [-4.2, 4.2]) for (const z of [-9.8, -12.2]) column(b, x, hY, z, 5.4, 0.22, z > -10 ? { couplet: x > 0 ? 'coupletZ' : 'coupletY' } : {});
     const wt = 0.36;
     // side + back masonry walls up to the upper eave band
     for (const s of [-1, 1]) b.add('masonry', box(wt, 6.1, H.front - H.back, s * (H.x1 - wt / 2), hY + 3.05, (H.front + H.back) / 2));
@@ -350,6 +355,9 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     // 神龕・神像・供桌 (see shrine.ts) — merged into this fold so it rises with the hall
     shrine = buildShrine(b, content, mats, hY, MOBILE);
     shrine.bounds.push(...buildInterior(b, content, hY, shrine.altar, MOBILE));
+    hallA = buildHallA(b, content, hY, shrine.altar, MOBILE, mats.palaceLantern);
+    shrine.bounds.push(...hallA.bounds);
+    shrine.flames.push(...hallA.flames);
     bell = buildBell(b, content, mats.bronze, hY);
     shrine.bounds.push(bell.bounds);
     // front skirt roof (lower eave of the double-eave hall) + back skirt
@@ -415,7 +423,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
   };
   const lanterns = buildLanterns(mats, root, mobile, anchor);
 
-  return { root, folds, hallDoors, lanterns, burnerTop: burner.top, smokeOrigins: burner.smokeOrigins, incenseTips: burner.tips, shrine, hallContent, bell };
+  return { root, folds, hallDoors, lanterns, burnerTop: burner.top, smokeOrigins: burner.smokeOrigins, incenseTips: burner.tips, shrine, hallContent, bell, hallA };
 }
 
 function addRoofGableOnly(b: Builder, x: number, y: number, zc: number, ridgeY: number, eaveY: number, d: number) {

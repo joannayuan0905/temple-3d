@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { Mats } from '../materials';
-import { rand } from '../textures';
 import { box, cyl, roofGeo, type Builder } from './geo';
 import { lathe, taperTube } from './craft';
 import { L } from '../layout';
@@ -246,47 +245,14 @@ export function buildShrine(b: Builder, content: THREE.Group, _mats: Mats, hY: n
     for (const s of [-1, 1]) b.add('bronze', new THREE.TorusGeometry(0.045, 0.012, 6, 12, Math.PI).translate(x + s * 0.2, ty1 + 0.31, z), false);
     b.add('ash', cyl(0.19, 0.19, 0.01, x, ty1 + 0.3, z, 20), false);
   }
-  // pair of gilt vases with lotus buds
+  // pair of gilt vases (劍蘭 arrangements: hallA.ts)
   for (const s of [-1, 1]) {
     const x = s * 0.55, z = tz1 - 0.1;
     b.add('gilt', lathe([[0, 0], [0.06, 0], [0.085, 0.06], [0.09, 0.12], [0.06, 0.2], [0.035, 0.26], [0.05, 0.3], [0, 0.3]], 14, x, ty1, z), false);
-    for (let k = 0; k < 3; k++) {
-      const a = (k - 1) * 0.35;
-      const tip = new THREE.Vector3(x + Math.sin(a) * 0.12, ty1 + 0.55 + (k === 1 ? 0.08 : 0), z);
-      b.add('woodLight', taperTube(new THREE.LineCurve3(new THREE.Vector3(x, ty1 + 0.28, z), tip), 2, () => 0.006, 4), false);
-      b.add('cushion', new THREE.SphereGeometry(0.035, 10, 8).scale(1, 1.4, 1).translate(tip.x, tip.y + 0.03, tip.z), false);
-    }
   }
-  // offerings on the lower table: fruit plates, 籤筒, 筊杯, small censer
-  for (const s of [-1, 1]) {
-    const x = s * 0.45, z = tz2 - 0.05;
-    b.add('gilt', lathe([[0, 0], [0.06, 0], [0.05, 0.05], [0.16, 0.07], [0.17, 0.085], [0, 0.085]], 18, x, ty2, z), false);
-    const pile: [number, number, number][] = [[-0.06, 0, -0.04], [0.06, 0, -0.04], [0, 0, 0.06], [0, 0.07, 0]];
-    for (const [ox, oy, oz] of pile) b.add('fruit', new THREE.SphereGeometry(0.055, 12, 9).scale(1, 0.92, 1).translate(x + ox, ty2 + 0.13 + oy, z + oz), false);
-  }
-  {
-    // 籤筒: bamboo tube with fortune sticks
-    const x = 0.98, z = tz2 - 0.08;
-    b.add('woodLight', cyl(0.07, 0.065, 0.24, x, ty2, z, 16), false);
-    b.add('candleWax', new THREE.TorusGeometry(0.069, 0.008, 5, 16).rotateX(Math.PI / 2).translate(x, ty2 + 0.2, z), false);
-    for (let i = 0; i < 26; i++) {
-      const a = rand() * Math.PI * 2, r = rand() * 0.05;
-      const g = new THREE.BoxGeometry(0.008, 0.36, 0.003).rotateZ((rand() - 0.5) * 0.25).rotateX((rand() - 0.5) * 0.25);
-      b.add('woodLight', g.translate(x + Math.cos(a) * r, ty2 + 0.2 + rand() * 0.04, z + Math.sin(a) * r), false);
-    }
-    // (筊杯 are interactive: see jiaobei.ts)
-    // small incense pot with three sticks
-    b.add('bronze', lathe([[0, 0], [0.07, 0], [0.09, 0.05], [0.09, 0.09], [0.1, 0.1], [0, 0.1]], 16, 0, ty2, tz2 + 0.1), false);
-  }
-  // ---- kneeling cushions (拜墊) ----
-  for (const x of [-0.95, 0, 0.95]) {
-    const z = tz2 + 1.6;
-    b.add('cushion', lathe([[0, 0], [0.27, 0], [0.31, 0.03], [0.32, 0.07], [0.3, 0.12], [0.24, 0.145], [0, 0.15]], 28, x, y0, z), false);
-    b.add('gilt', new THREE.TorusGeometry(0.315, 0.01, 5, 32).rotateX(Math.PI / 2).translate(x, y0 + 0.075, z), false);
-    b.add('gilt', new THREE.TorusGeometry(0.12, 0.008, 5, 24).rotateX(Math.PI / 2).translate(x, y0 + 0.148, z), false);
-  }
-  // ---- inner plaque above the shrine ----
-  { const ip = new THREE.PlaneGeometry(2.2, 0.7); ip.translate(0, y0 + 5.38, back + 0.02); b.add('plaqueHall', ip, false); }
+  // lower table: small incense pot (offerings, tea and the 筊 plate: hallA.ts; 筊杯 are interactive: jiaobei.ts)
+  b.add('bronze', lathe([[0, 0], [0.07, 0], [0.09, 0.05], [0.09, 0.09], [0.1, 0.1], [0, 0.1]], 16, 0, ty2, tz2 + 0.1), false);
+  // (拜墊, 跪凳 and the 忠義千秋 匾 are part of the Direction A hall layout in hallA.ts)
 
   // ---- lights: soft key from the niche lip + contour light behind the figure ----
   const key = new THREE.SpotLight('#ffd3a0', 0, 6, 0.5, 0.9, 1.4);

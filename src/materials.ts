@@ -179,6 +179,14 @@ export interface Mats {
   fruit: THREE.MeshStandardMaterial;
   lampGlow: THREE.MeshStandardMaterial;
   ashBed: THREE.MeshStandardMaterial;
+  // 正殿 Direction A
+  propAtlas: THREE.MeshStandardMaterial;     // small props + calligraphy labels (one draw call)
+  lampWall: THREE.MeshStandardMaterial;      // 光明燈 dot-matrix wall (emissive)
+  plaqueZY: THREE.MeshStandardMaterial;      // 忠義千秋 匾
+  coupletZ: THREE.MeshStandardMaterial;      // 忠貫日月
+  coupletY: THREE.MeshStandardMaterial;      // 義薄雲天
+  valance: THREE.MeshStandardMaterial;       // 八仙彩
+  palaceLantern: THREE.MeshStandardMaterial; // 宮燈 (emissive)
   edge: THREE.ShaderMaterial;
 }
 
@@ -223,6 +231,10 @@ export function createMaterials(mobile: boolean): Mats {
   const cp1 = T.couplet('檐下清風留古意'), cp2 = T.couplet('爐前細煙證初心');
   const pqH = T.plaque('心安處'), pqG = T.plaque('靜檐');
   const ashBed = T.ashBed(mobile ? 256 : 512);
+  const lw = mobile ? T.lampWall(26, 12, 512, 384) : T.lampWall(26, 12, 1024, 768);
+  const cpZ = T.couplet('忠貫日月', 160, 960), cpY = T.couplet('義薄雲天', 160, 960);
+  const pqZY = T.plaque('忠義千秋');
+  const pl = T.palaceLanternSkin(mobile ? 256 : 512, mobile ? 128 : 256);
 
   const m: Mats = {
     stone: std({ ...P(graniteSlab, 0.9), roughness: 1, color: '#d6d0c6' }, { ground: true }),
@@ -251,7 +263,7 @@ export function createMaterials(mobile: boolean): Mats {
     silk: std({ map: silk.map, normalMap: silk.normal, color: '#ffffff', roughness: 0.75, side: THREE.DoubleSide }),
     cloth: std({ color: '#5a2219', roughness: 0.92, normalMap: silk.normal, normalScale: new THREE.Vector2(0.4, 0.4) }),
     skirt: std({ map: skirt.map, normalMap: skirt.normal, roughnessMap: skirt.rough, roughness: 1, metalness: 0.0, color: '#ffffff', side: THREE.DoubleSide }),
-    cushion: std({ color: '#6e2118', roughness: 0.88, normalMap: silk.normal, normalScale: new THREE.Vector2(0.6, 0.6) }),
+    cushion: std({ color: '#86291f', roughness: 0.88, normalMap: silk.normal, normalScale: new THREE.Vector2(0.6, 0.6) }),
     candle: std({ color: '#f3d9a8', emissive: new THREE.Color('#ffb060'), emissiveIntensity: 2.2, roughness: 0.6 }),
     candleWax: std({ color: '#8e2a1c', roughness: 0.72 }),
     ash: std({ color: '#4a4540', roughness: 1.0 }),
@@ -276,6 +288,13 @@ export function createMaterials(mobile: boolean): Mats {
     fruit: std({ color: '#c9782c', roughness: 0.62 }),
     lampGlow: std({ color: '#f2c27a', emissive: new THREE.Color('#ffb25a'), emissiveIntensity: 0, roughness: 0.5 }),
     ashBed: std({ map: ashBed.map, normalMap: ashBed.normal, roughness: 1.0, color: '#ffffff' }),
+    propAtlas: std({ map: T.propAtlas(), roughness: 0.74, metalness: 0, color: '#ffffff' }),
+    lampWall: std({ map: lw.map, emissiveMap: lw.emis, emissive: new THREE.Color('#ffb054'), emissiveIntensity: 0, roughness: 0.6, color: '#ffffff' }),
+    plaqueZY: std({ map: pqZY.map, normalMap: pqZY.normal, roughness: 0.62, metalness: 0.1, envMapIntensity: 0.6 }),
+    coupletZ: std({ map: cpZ.map, normalMap: cpZ.normal, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.5 }),
+    coupletY: std({ map: cpY.map, normalMap: cpY.normal, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.5 }),
+    valance: std({ map: T.baxianValance(mobile ? 512 : 1024, mobile ? 96 : 192), roughness: 0.9, color: '#ffffff', side: THREE.DoubleSide, normalMap: silk.normal, normalScale: new THREE.Vector2(0.3, 0.3) }),
+    palaceLantern: std({ map: pl.map, emissiveMap: pl.emis, emissive: new THREE.Color('#ffb054'), emissiveIntensity: 0, roughness: 0.75, color: '#ffffff', side: THREE.DoubleSide }),
     edge: makeEdgeMat(),
   };
   m.courtGround.color.setRGB(1.32, 0.93, 0.66, THREE.LinearSRGBColorSpace);

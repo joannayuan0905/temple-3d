@@ -86,7 +86,7 @@ interface Body {
   contact: boolean;
 }
 
-const _r = new THREE.Vector3(), _vp = new THREE.Vector3(), _t = new THREE.Vector3(), _j = new THREE.Vector3(), _tmp = new THREE.Vector3(), _tmp2 = new THREE.Vector3();
+const _r = new THREE.Vector3(), _vp = new THREE.Vector3(), _j = new THREE.Vector3(), _tmp = new THREE.Vector3(), _tmp2 = new THREE.Vector3();
 const _qi = new THREE.Quaternion(), _dq = new THREE.Quaternion();
 
 export class Jiaobei {
@@ -103,6 +103,8 @@ export class Jiaobei {
   private origin = new THREE.Vector3();
   private dir = new THREE.Vector3();
   private rest: { x: THREE.Vector3; q: THREE.Quaternion }[] = [];
+  /** Optional floor height lookup (e.g. the raised 拜墊 tops); defaults to the flat hall floor. */
+  floorAt: ((x: number, z: number) => number) | null = null;
 
   constructor(parent: THREE.Object3D, private floorY: number, private bounds: { x0: number; x1: number; z0: number; z1: number }, restSpots: { x: THREE.Vector3; q: THREE.Quaternion }[]) {
     const { geo, samples } = crescent();
@@ -136,6 +138,7 @@ export class Jiaobei {
   toss(origin: THREE.Vector3, dir: THREE.Vector3) {
     this.retries = 0;
     this.t0 = performance.now();
+    this.last = null;
     this.origin.copy(origin); this.dir.copy(dir).setY(0).normalize();
     this.launch();
   }
@@ -177,9 +180,9 @@ export class Jiaobei {
   }
 
   private step(h: number) {
-    const up = _t.set(0, 1, 0);
-    void up;
     for (const b of this.bodies) {
+      // floor under this block (cushion tops are flat, so one lookup at the centre is enough)
+      const floorY = this.floorAt ? this.floorAt(b.x.x, b.x.z) : this.floorY;
       b.v.y -= G * h;
       b.x.addScaledVector(b.v, h);
       // q += ½ ω q h
@@ -192,7 +195,7 @@ export class Jiaobei {
         for (const s of this.samples) {
           _r.copy(s).applyQuaternion(b.q);
           const py = b.x.y + _r.y;
-          const pen = this.floorY - py;
+          const pen = floorY - py;
           if (pen <= 0) continue;
           b.contact = true;
           if (iter === 0) deepest = Math.max(deepest, pen);
@@ -246,7 +249,8 @@ export class Jiaobei {
   update(dt: number) {
     if (this.state !== 'flying') return;
     const h = 1 / 240;
-    const n = Math.min(40, Math.ceil(Math.min(dt, 0.12) / h));
+    // keep the simulation close to real time even at very low frame rates (software GL ≈ 1–5 fps)
+    const n = Math.max(1, Math.min(240, Math.ceil(Math.min(dt, 1.0) / h)));
     for (let i = 0; i < n; i++) this.step(h);
     this.simT += n * h;
     let allStill = true;
@@ -256,12 +260,30 @@ export class Jiaobei {
       b.still = quiet ? b.still + n * h : 0;
       if (b.still < 0.4) allStill = false;
     }
-    if (allStill || this.simT > 7) this.finish();
+    // real-time safety net: whatever the frame rate or re-tosses, a verdict appears within ~12 s
+    const overdue = performance.now() - this.t0 > 12000;
+    if (allStill || this.simT > 7 || overdue) this.finish(overdue);
   }
 
-  private finish() {
+  /** Lay a block down on whichever face (flat or dome) is closer to its current tilt. */
+  private settleFlat(b: Body) {
+    const up = this.normalY(b) >= 0;
+    const fwd = _tmp.set(1, 0, 0).applyQuaternion(b.q).setY(0);
+    const yaw = fwd.lengthSq() > 1e-6 ? Math.atan2(-fwd.z, fwd.x) : 0;
+    b.q.setFromEuler(new THREE.Euler(up ? Math.PI : 0, yaw, 0));
+    const floorY = this.floorAt ? this.floorAt(b.x.x, b.x.z) : this.floorY;
+    // lowest contact sample decides the resting height
+    let lo = Infinity;
+    for (const s of this.samples) lo = Math.min(lo, _r.copy(s).applyQuaternion(b.q).y);
+    b.x.y = floorY - lo;
+    b.v.set(0, 0, 0); b.w.set(0, 0, 0);
+    b.mesh.position.copy(b.x); b.mesh.quaternion.copy(b.q);
+  }
+
+  private finish(force = false) {
+    if (force) for (const b of this.bodies) if (Math.abs(this.normalY(b)) < 0.8) this.settleFlat(b);
     const ny = this.bodies.map(b => this.normalY(b)) as [number, number];
-    if (ny.some(y => Math.abs(y) < 0.8) && this.retries < 6) {
+    if (!force && ny.some(y => Math.abs(y) < 0.8) && this.retries < 6) {
       // 立筊 / leaning on the other block: pick them up and toss again
       this.retries++;
       this.launch();

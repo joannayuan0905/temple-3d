@@ -264,15 +264,17 @@ async function boot() {
   // ---- 擲筊 ----
   const altar = temple.shrine.altar;
   const floorY = hY + 0.04;
-  const cushions = [-0.95, 0, 0.95].map(x => new THREE.Vector2(x, altar.tz2 + 1.6));
   const restQ = (flatUp: boolean, yaw: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(flatUp ? Math.PI : 0, yaw, 0));
-  const jiaobei = new Jiaobei(temple.hallContent, floorY, { x0: -6.9, x1: 6.9, z0: altar.tz2 + 0.46, z1: -7.6 }, [
-    { x: new THREE.Vector3(-0.98, altar.ty2 + 0.01, altar.tz2 + 0.14), q: restQ(true, 0.4) },
-    { x: new THREE.Vector3(-0.8, altar.ty2 + 0.01, altar.tz2 + 0.16), q: restQ(false, 1.3) },
-  ]);
-  // floor / kneeling cushions (拜墊, top 0.15 m) under the blocks
-  (jiaobei as unknown as { floorAt: (x: number, z: number) => number }).floorAt = (x, z) => {
-    for (const c of cushions) if ((x - c.x) ** 2 + (z - c.y) ** 2 < 0.3 * 0.3) return floorY + 0.145;
+  // the pair rests on the red plate at the 龍邊 end of the lower table (hallA ⑤h)
+  const jiaobei = new Jiaobei(temple.hallContent, floorY, { x0: -6.9, x1: 6.9, z0: altar.tz2 + 0.46, z1: -7.6 },
+    temple.hallA.jiaobeiRest.map(r => ({ x: r.pos.clone(), q: restQ(r.flatUp, r.yaw) })));
+  // floor under the blocks: the thick 拜墊 and the 跪凳 are raised pads (rotated rectangles)
+  const pads = temple.hallA.pads;
+  jiaobei.floorAt = (x, z) => {
+    for (const p of pads) {
+      const dx = x - p.x, dz = z - p.z, c = Math.cos(p.rot), s = Math.sin(p.rot);
+      if (Math.abs(dx * c - dz * s) < p.hw && Math.abs(dx * s + dz * c) < p.hd) return p.top;
+    }
     return floorY;
   };
   const tossCard = document.getElementById('toss-card')!;
@@ -432,7 +434,14 @@ async function boot() {
     },
     explore: (j = -1) => { if (j < 0) { if (mode === 'explore') exitExplore(); else enterExplore(); } else if (mode === 'explore') { const p = JUMPS[j].pose(); p.fov = fpFov(); fp.jump(p); } else enterExplore(); },
     walk: (x: number, z: number, yaw: number, pitch = 0) => { fp.teleport(x, z, yaw, pitch); },
-    info: () => ({ introT, prog, mode, statue: temple.shrine.statue.userData.loaded ?? false, explore: fp.state, programs: renderer.info.programs?.length ?? 0, textures: renderer.info.memory.textures, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr }),
+    /** framing presets (1280×800): 'exterior' = initial view, 'hall' = 正殿 interior Direction A (altar, 匾, 光明燈牆, 籤詩櫃) */
+    frame: (name: 'exterior' | 'hall' | 'dragon' | 'tiger') => {
+      if (name === 'exterior') { override.intro = override.p = null; override.cam = null; window.scrollTo(0, 0); snapNext = true; return; }
+      const F = { hall: [0, 2.9, -7.5, 0, 3.0, -11.9, 90], dragon: [-1.4, 2.0, -7.9, 5.6, 1.5, -11.0, 64], tiger: [1.6, 2.0, -7.9, -5.8, 1.7, -11.2, 64] }[name];
+      // p = 0.5: tour mood is dusk and the 正殿 doors are still shut, so their open leaves can't block the side walls
+      override.intro = INTRO_END; override.p = 0.5; override.cam = F; snapNext = true;
+    },
+    info: () => ({ lanternFallback: temple.lanterns.fallback.length, cords: temple.lanterns.cordLen.map(v => +v.toFixed(2)), introT, prog, mode, statue: temple.shrine.statue.userData.loaded ?? false, explore: fp.state, programs: renderer.info.programs?.length ?? 0, textures: renderer.info.memory.textures, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr }),
   };
 
   // public hooks for automated tests
@@ -448,6 +457,8 @@ async function boot() {
     tossState: () => jiaobei.state,
     ring: () => ringBell(),
     interact: () => interact(nearAct()),
+    /** first-person, standing just inside the 正殿 door facing the 關聖帝君 shrine (龍邊 on the right) */
+    hallView: () => { if (mode !== 'explore') enterExplore(true); fp.teleport(0, -7.95, 0, 0.12); return fp.state; },
     audio: () => ({ state: ambience.ctx?.state ?? 'none', ambience: ambience.enabled }),
   };
 
@@ -539,11 +550,14 @@ async function boot() {
     const hidden: THREE.Object3D[] = [];
     scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
     statue.traverse(o => { const mt = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (mt?.map) renderer.initTexture(mt.map); });
-    try { await renderer.compileAsync(scene, camera); } catch { /* compile on first draw instead */ }
+    // (time-boxed: if parallel shader compile is slow — software GL, old phones — finish it on first draw)
+    try { await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, mobile ? 6000 : 15000))]); } catch { /* compile on first draw instead */ }
     performance.mark('compiled');
     renderer.shadowMap.needsUpdate = true;
     post.render(scene, camera);
-    renderer.getContext().finish();
+    // desktop: block until the GPU has really done the warm-up (no hitch on the first visible frames).
+    // mobile: never block the main thread on glFinish — some GPUs / software GL stall here for tens of seconds.
+    if (!mobile) renderer.getContext().finish();
     for (const o of hidden) o.visible = false;
     performance.mark('warm');
     await fontsP;
@@ -603,13 +617,21 @@ async function boot() {
     if (lights.gate) lights.gate.intensity = mood.lanternLight * 0.6 * lanternOn;
     const candle = reduced ? 1 : 1 + Math.sin(time * 7.3) * 0.02 + Math.sin(time * 3.1) * 0.025;
     const interiorOn = smooth(tFold, 4.4, 6.0);
-    lights.interior.intensity = mood.interior * interiorOn * candle;
+    lights.interior.intensity = mood.interior * lights.interiorGain * interiorOn * candle;
     lights.hallFill.intensity = mood.interior * 0.32 * interiorOn;
     mats.door.emissiveIntensity = mood.doorGlow * interiorOn;
     mats.niche.emissiveIntensity = 0.16 * interiorOn * candle;
     lights.burner.intensity = 7 * lanternOn;
-    if (lights.lamps) lights.lamps.intensity = mood.interior * 0.22 * interiorOn * candle;
+    if (lights.lamps) lights.lamps.intensity = mood.interior * 0.5 * interiorOn * candle;
     mats.lampGlow.emissiveIntensity = 1.5 * interiorOn * candle;
+    mats.lampWall.emissiveIntensity = 1.0 * interiorOn * candle;
+    mats.palaceLantern.emissiveIntensity = 0.55 * interiorOn * breathe;
+    // 宮燈: a slow, small sway about the hanging point
+    for (const { pivot, phase } of temple.hallA.lanterns) {
+      const w = reduced ? 0.25 : 1;
+      pivot.rotation.x = Math.sin(time * 0.6 + phase) * 0.022 * w;
+      pivot.rotation.z = Math.cos(time * 0.47 + phase * 1.7) * 0.018 * w;
+    }
     emberU.uTime.value = time;
     emberU.uOn.value = smooth(tFold, 4.6, 6.2);
     temple.shrine.key.intensity = mood.interior * 1.35 * interiorOn * candle;
@@ -658,7 +680,7 @@ async function boot() {
     else { goal.pos.copy(tour.pos); goal.target.copy(tour.target); goal.fov = tour.fov; goal.aperture = tour.aperture; goal.focus = tour.focus; up.set(0, 1, 0); }
     if (override.cam) { const c = override.cam; goal.pos.set(c[0], c[1], c[2]); goal.target.set(c[3], c[4], c[5]); goal.fov = c[6]; goal.aperture = 0.2; goal.focus = goal.pos.distanceTo(goal.target); }
     const portrait = clamp(1 + (1.25 - aspect) * 0.38 * (1 - (tour.wide ?? 0) * 0.6), 1, 1.5);
-    const fovGoal = Math.min(goal.fov * portrait, 75);
+    const fovGoal = override.cam ? goal.fov : Math.min(goal.fov * portrait, 75); // debug cam: exact fov
     tourPose.pos.copy(goal.pos); tourPose.target.copy(goal.target); tourPose.fov = fovGoal;
     if (mode === 'scroll') {
       // pointer parallax around the target (subtle; disabled with reduced motion)
@@ -679,7 +701,9 @@ async function boot() {
       camera.lookAt(curTarget);
       if (Math.abs(camera.fov - curFov) > 1e-3) { camera.fov = curFov; camera.updateProjectionMatrix(); }
     } else {
-      fp.update(dt);
+      // walking uses a wider dt cap than the other animations so low-fps devices still move at real speed
+      // (fp.move sub-steps the displacement, so this cannot tunnel through walls)
+      fp.update(Math.min(0.25, rawDt));
       curPos.copy(camera.position); curTarget.copy(fp.lookTarget);
       if (fp.state === 'on') {
         const z = zoneAt(fp.pos.x, fp.pos.z);

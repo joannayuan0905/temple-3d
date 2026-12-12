@@ -16,6 +16,8 @@ export interface Lanterns {
   cordLen: number[];
   /** local y of the cord's lower end (top of the lantern hook) */
   cordBase: number;
+  /** indices of lanterns whose cord found no eave / beam above (should stay empty) */
+  fallback: number[];
 }
 
 /** Returns the height of the first surface above (x, y, z), or null. */
@@ -90,13 +92,17 @@ export function buildLanterns(mats: Mats, root: THREE.Group, mobile: boolean, an
   }
   // cords: measured up to the first eave / beam surface above each lantern (no floating lanterns)
   const cordBase = Hh + 0.1;
-  const cordLen = base.map(b => {
+  const fallback: number[] = [];
+  const cordLen = base.map((b, i) => {
     const hit = anchor(b.x, b.y + cordBase, b.z);
-    return hit !== null && hit - (b.y + cordBase) < 2.2 ? Math.max(0.12, hit - (b.y + cordBase) + 0.02) : 0.62;
+    if (hit !== null && hit - (b.y + cordBase) < 2.2) return Math.max(0.12, hit - (b.y + cordBase) + 0.02);
+    fallback.push(i);
+    return 0.62;
   });
+  if (import.meta.env.DEV && fallback.length) console.warn('[lanterns] no hang point above', fallback.map(i => base[i]));
   const cordG = strip(new THREE.CylinderGeometry(0.006, 0.006, 1, 4).translate(0, 0.5, 0));
   const cord = new THREE.InstancedMesh(cordG, mats.lanternCap, n);
   cord.frustumCulled = false;
   root.add(cord);
-  return { meshes, base, cord, cordLen, cordBase };
+  return { meshes, base, cord, cordLen, cordBase, fallback };
 }

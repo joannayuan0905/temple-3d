@@ -620,3 +620,191 @@ export function ashBed(size = 512): TexSet {
   n.repeat.set(2.2, 2.2);
   return { map: t, normal: n };
 }
+
+// ------------------------------------------------------------------------------------------------
+// 正殿 Direction A (香火鼎盛老廟) — shared prop atlas, 光明燈 dot-matrix wall, 八仙彩, 宮燈 silk.
+// A local PRNG keeps these from shifting the global rand() sequence used by the rest of the scene.
+// ------------------------------------------------------------------------------------------------
+function prng(seed: number) {
+  return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+/** Flat colour swatches (32 px cells, 16 per row, top two rows of the atlas). Muted, aged tones. */
+export const ATLAS_COLORS = {
+  orange: '#c8762a', orangeLeaf: '#4b5a2c', pineapple: '#a8792c', pineLeaf: '#55643a',
+  redCake: '#a3302a', leafPlate: '#3f5230', peach: '#eadccb', peachTip: '#cf6f6c',
+  sutraYellow: '#c9a14e', sutraBlue: '#34405a', sutraRed: '#8f2f24', sutraCream: '#e3d6ba',
+  goldPaper: '#c7a046', goldPaperDark: '#9c7a33', paperRed: '#9a2c22', incense: '#6e2a1c',
+  talismanYellow: '#d4ad42', talismanRed: '#962a20', cord: '#7a1e16', ink: '#2a1e18',
+  gladRed: '#b8402f', gladPink: '#cf7b6a', gladLeaf: '#47592f', brass: '#a8843c',
+  bamboo: '#b39a62', stick: '#c9ad7a', tea: '#4a2c16', glass: '#c8a070',
+  coin: '#b8954a', lacquer: '#8f2f24', fir: '#5b3524', ivory: '#efe6d2',
+} as const;
+export type AtlasColor = keyof typeof ATLAS_COLORS;
+const ATLAS = 512;
+/** Calligraphy label boards [x, y, w, h] in atlas pixels. */
+export const ATLAS_LABELS = {
+  gongde: [0, 128, 256, 96], xiangyou: [256, 128, 256, 96],
+  pingan: [0, 224, 256, 96], jieyuan: [256, 224, 256, 96],
+  lingqian: [0, 320, 512, 80], guangming: [0, 400, 256, 64],
+  mingsheng: [256, 400, 96, 112],
+} as const;
+export type AtlasLabel = keyof typeof ATLAS_LABELS;
+/** uv of a colour swatch centre */
+export function atlasColorUV(name: AtlasColor): [number, number] {
+  const i = Object.keys(ATLAS_COLORS).indexOf(name);
+  return [((i % 16) * 32 + 16) / ATLAS, 1 - (Math.floor(i / 16) * 32 + 16) / ATLAS];
+}
+/** uv rectangle of a label: [u0, v0, u1, v1] (v0 bottom) */
+export function atlasLabelUV(name: AtlasLabel): [number, number, number, number] {
+  const [x, y, w, h] = ATLAS_LABELS[name];
+  return [x / ATLAS, 1 - (y + h) / ATLAS, (x + w) / ATLAS, 1 - y / ATLAS];
+}
+
+export function propAtlas(): THREE.Texture {
+  const { c, ctx } = canvas(ATLAS, ATLAS);
+  ctx.fillStyle = '#2a1e18'; ctx.fillRect(0, 0, ATLAS, ATLAS);
+  Object.values(ATLAS_COLORS).forEach((col, i) => { ctx.fillStyle = col; ctx.fillRect((i % 16) * 32, Math.floor(i / 16) * 32, 32, 32); });
+  const board = (key: AtlasLabel, text: string, bg: string, fg: string, vertical = false) => {
+    const [x, y, w, h] = ATLAS_LABELS[key];
+    ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = fg; ctx.globalAlpha = 0.75; ctx.lineWidth = 3; ctx.strokeRect(x + 6, y + 6, w - 12, h - 12); ctx.globalAlpha = 1;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const chars = [...text];
+    if (vertical) {
+      const step = (h - 20) / chars.length;
+      ctx.font = `700 ${Math.min(w * 0.62, step * 0.9)}px ${BRUSH_FONT}`;
+      chars.forEach((ch, i) => { ctx.fillStyle = fg; ctx.fillText(ch, x + w / 2, y + 10 + step * (i + 0.5)); });
+    } else {
+      const step = (w - 28) / chars.length;
+      ctx.font = `700 ${Math.min(h * 0.62, step * 0.92)}px ${BRUSH_FONT}`;
+      chars.forEach((ch, i) => { ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillText(ch, x + 14 + step * (i + 0.5) + 2, y + h * 0.53 + 2); ctx.fillStyle = fg; ctx.fillText(ch, x + 14 + step * (i + 0.5), y + h * 0.53); });
+    }
+  };
+  board('gongde', '功德箱', '#8f2f24', '#d8b25c');
+  board('xiangyou', '香油錢', '#8f2f24', '#d8b25c');
+  board('pingan', '平安符', '#3a2418', '#d8b25c');
+  board('jieyuan', '結緣經書', '#3a2418', '#d8b25c');
+  board('lingqian', '六十甲子靈籤', '#2c1a12', '#c9983c');
+  board('guangming', '光明燈', '#2c1a12', '#e0b45e');
+  board('mingsheng', '明聖經', '#c9a14e', '#6a1c14', true);
+  const t = canvasTex(c, true, false);
+  t.generateMipmaps = true;
+  return t;
+}
+
+/**
+ * 光明燈 wall as a dot-matrix: each cell a small lamp (warm dot on a gilt lotus seat) above a red name slip.
+ * Colour map + emissive map; a few cells are left unlit so it reads as a real, partly-subscribed wall.
+ */
+export function lampWall(cols: number, rows: number, W: number, H: number): { map: THREE.Texture; emis: THREE.Texture } {
+  const r = prng(77);
+  const { c, ctx } = canvas(W, H);
+  const { c: e, ctx: ex } = canvas(W, H);
+  ctx.fillStyle = '#2a1610'; ctx.fillRect(0, 0, W, H);
+  ex.fillStyle = '#000'; ex.fillRect(0, 0, W, H);
+  const cw = W / cols, ch = H / rows;
+  for (let j = 0; j < rows; j++) {
+    // gilt shelf line under each row
+    ctx.fillStyle = '#7d6038'; ctx.fillRect(0, (j + 1) * ch - 2, W, 2);
+    for (let i = 0; i < cols; i++) {
+      const x = (i + 0.5) * cw, y = j * ch;
+      const lit = r() > 0.07;
+      // little niche
+      ctx.fillStyle = '#1c0f0a'; ctx.fillRect(x - cw * 0.42, y + ch * 0.06, cw * 0.84, ch * 0.62);
+      // lotus seat
+      ctx.fillStyle = '#9c7a40'; ctx.beginPath(); ctx.ellipse(x, y + ch * 0.6, cw * 0.26, ch * 0.08, 0, 0, Math.PI * 2); ctx.fill();
+      // lamp dot
+      const rr = Math.min(cw, ch) * 0.2;
+      const gy = y + ch * 0.38;
+      const g = ctx.createRadialGradient(x, gy, 0, x, gy, rr * 1.9);
+      if (lit) { g.addColorStop(0, '#fff1cf'); g.addColorStop(0.35, '#ffb054'); g.addColorStop(1, 'rgba(255,140,60,0)'); }
+      else { g.addColorStop(0, '#6a4a2c'); g.addColorStop(1, 'rgba(60,40,24,0)'); }
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, gy, rr * 1.9, 0, Math.PI * 2); ctx.fill();
+      // name slip
+      ctx.fillStyle = lit ? '#9a2c22' : '#5e1f18'; ctx.fillRect(x - cw * 0.17, y + ch * 0.7, cw * 0.34, ch * 0.24);
+      ctx.fillStyle = 'rgba(230,200,140,0.55)';
+      for (let k = 0; k < 3; k++) ctx.fillRect(x - 1, y + ch * (0.73 + k * 0.065), 2, ch * 0.04);
+      if (lit) {
+        const ge = ex.createRadialGradient(x, gy, 0, x, gy, rr * 2.1);
+        const b = 0.75 + r() * 0.25;
+        ge.addColorStop(0, `rgba(255,236,200,${b})`); ge.addColorStop(0.4, `rgba(255,176,84,${b * 0.8})`); ge.addColorStop(1, 'rgba(255,120,40,0)');
+        ex.fillStyle = ge; ex.beginPath(); ex.arc(x, gy, rr * 2.1, 0, Math.PI * 2); ex.fill();
+        ex.fillStyle = 'rgba(120,30,10,0.35)'; ex.fillRect(x - cw * 0.17, y + ch * 0.7, cw * 0.34, ch * 0.24); // slip lit from above
+      }
+    }
+  }
+  return { map: canvasTex(c, true, false), emis: canvasTex(e, true, false) };
+}
+
+/** 八仙彩: red embroidered valance — gold key-fret band, roundels with stylised figures, cloud scrolls, fringe. */
+export function baxianValance(W = 1024, H = 192): THREE.Texture {
+  const r = prng(31);
+  const { c, ctx } = canvas(W, H);
+  ctx.fillStyle = '#8f2f24'; ctx.fillRect(0, 0, W, H);
+  for (let y = 0; y < H; y += 2) { ctx.fillStyle = `rgba(255,190,160,${0.015 + r() * 0.015})`; ctx.fillRect(0, y, W, 1); }
+  const gold = '#c9983c', goldD = '#7c5c2c';
+  // top band with key fret
+  ctx.fillStyle = '#5b2018'; ctx.fillRect(0, 0, W, H * 0.2);
+  ctx.strokeStyle = gold; ctx.lineWidth = 3;
+  for (let x = 6; x < W; x += 28) { ctx.beginPath(); ctx.moveTo(x, H * 0.16); ctx.lineTo(x, H * 0.05); ctx.lineTo(x + 18, H * 0.05); ctx.lineTo(x + 18, H * 0.13); ctx.lineTo(x + 8, H * 0.13); ctx.stroke(); }
+  ctx.fillStyle = gold; ctx.fillRect(0, H * 0.2, W, 3);
+  // roundels with simple embroidered figures (eight immortals, abstracted)
+  const robes = ['#2f4a5a', '#5a6a3a', '#c9983c', '#3a3050', '#6a2a20', '#2f5a4a', '#8a6a3a', '#40486a'];
+  const n = 8;
+  for (let i = 0; i < n; i++) {
+    const x = (i + 0.5) * W / n, y = H * 0.5, R = H * 0.22;
+    ctx.fillStyle = '#6e221a'; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = goldD; ctx.lineWidth = 5; ctx.stroke();
+    ctx.strokeStyle = gold; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = robes[i]; ctx.beginPath(); ctx.moveTo(x - R * 0.45, y + R * 0.7); ctx.lineTo(x - R * 0.2, y - R * 0.15); ctx.lineTo(x + R * 0.2, y - R * 0.15); ctx.lineTo(x + R * 0.48, y + R * 0.7); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e8cfa8'; ctx.beginPath(); ctx.arc(x, y - R * 0.35, R * 0.17, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = gold; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + R * 0.3, y + R * 0.1); ctx.lineTo(x + R * 0.55, y - R * 0.45); ctx.stroke(); // attribute (staff / fan / flute)
+    // cloud scroll between roundels
+    if (i < n - 1) {
+      const cx = (i + 1) * W / n;
+      ctx.strokeStyle = gold; ctx.lineWidth = 2.5;
+      for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(cx + s * 9, y + 4, 8, 0, Math.PI * 1.6 * s, s < 0); ctx.stroke(); }
+    }
+  }
+  // lower band + fringe
+  ctx.fillStyle = gold; ctx.fillRect(0, H * 0.76, W, 3);
+  ctx.fillStyle = '#5b2018'; ctx.fillRect(0, H * 0.77, W, H * 0.08);
+  for (let x = 0; x < W; x += 6) { ctx.fillStyle = r() > 0.5 ? '#b8924f' : '#a07a3a'; ctx.fillRect(x, H * 0.85, 3, H * 0.15); }
+  speckle(ctx, W, H, 6);
+  return canvasTex(c, true, false);
+}
+
+/**
+ * 宮燈 skin: u wraps the six faces (one panel each), v bottom→top. Dark carved-wood frame lines,
+ * red silk panels with a gold 福 roundel. The bottom 12 % of v is a solid dark-wood strip (caps / rod),
+ * the top 6 % is red silk cord colour (tassels).
+ */
+export function palaceLanternSkin(W = 512, H = 256): { map: THREE.Texture; emis: THREE.Texture } {
+  const { c, ctx } = canvas(W, H);
+  const { c: e, ctx: ex } = canvas(W, H);
+  ctx.fillStyle = '#9a2c22'; ctx.fillRect(0, 0, W, H);
+  const eg = ex.createLinearGradient(0, 0, 0, H);
+  eg.addColorStop(0, '#5a1a0c'); eg.addColorStop(0.5, '#ffb070'); eg.addColorStop(1, '#5a1a0c');
+  ex.fillStyle = eg; ex.fillRect(0, 0, W, H);
+  const pw = W / 6;
+  ctx.font = ex.font = `700 ${H * 0.22}px ${BRUSH_FONT}`;
+  ctx.textAlign = ex.textAlign = 'center'; ctx.textBaseline = ex.textBaseline = 'middle';
+  for (let i = 0; i < 6; i++) {
+    const x = i * pw;
+    ctx.fillStyle = '#3a2016'; ctx.fillRect(x, 0, 8, H); ctx.fillRect(x + pw - 8, 0, 8, H);
+    ex.fillStyle = '#000'; ex.fillRect(x, 0, 8, H); ex.fillRect(x + pw - 8, 0, 8, H);
+    ctx.strokeStyle = '#c9983c'; ctx.lineWidth = 2; ctx.strokeRect(x + 14, H * 0.2, pw - 28, H * 0.6);
+    ctx.fillStyle = '#c9983c'; ctx.fillText('福', x + pw / 2, H * 0.5);
+    ex.fillStyle = 'rgba(0,0,0,0.6)'; ex.fillText('福', x + pw / 2, H * 0.5);
+  }
+  // frame bands top & bottom of the silk
+  ctx.fillStyle = '#3a2016'; ctx.fillRect(0, H * 0.12, W, 10); ctx.fillRect(0, H * 0.88 - 10, W, 10);
+  ex.fillStyle = '#000'; ex.fillRect(0, H * 0.12, W, 10); ex.fillRect(0, H * 0.88 - 10, W, 10);
+  // solid strips: dark wood (bottom of texture = v 0..0.12 → canvas rows H*0.88..H), cord red (top rows)
+  ctx.fillStyle = '#3a2016'; ctx.fillRect(0, H * 0.88, W, H * 0.12);
+  ex.fillStyle = '#000'; ex.fillRect(0, H * 0.88, W, H * 0.12);
+  ctx.fillStyle = '#8a2216'; ctx.fillRect(0, 0, W, H * 0.06);
+  ex.fillStyle = '#000'; ex.fillRect(0, 0, W, H * 0.06);
+  return { map: canvasTex(c, true, false), emis: canvasTex(e, true, false) };
+}
