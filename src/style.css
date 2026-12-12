@@ -36,8 +36,8 @@ body.dusk .brand { color: var(--ivory); }
 }
 body.dusk .pill { color: var(--ivory); background: rgba(20, 18, 22, 0.28); border-color: rgba(243, 236, 224, 0.18); }
 .pill[aria-pressed="true"] { border-color: rgba(201, 164, 99, 0.7); }
-#btn-orbit { display: none; }
-body.at-finale #btn-orbit, body.free-orbit #btn-orbit { display: inline-block; }
+#btn-explore { opacity: 0; pointer-events: none; transition: opacity .8s ease, color .8s, background .8s, border-color .8s; }
+body.ready #btn-explore { opacity: 1; pointer-events: auto; }
 
 /* ---------- scroll world ---------- */
 #scroll-world { position: relative; z-index: 5; pointer-events: none; }
@@ -129,11 +129,36 @@ body.touring #sw-rail { opacity: 1; pointer-events: auto; }
 body.dusk #intro-pill { background: rgba(20, 18, 22, 0.3); color: var(--ivory); border-color: rgba(243, 236, 224, 0.18); }
 #btn-skip { font: inherit; letter-spacing: 0.2em; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 999px; padding: 6px 12px; cursor: pointer; opacity: 0.7; }
 
-#orbit-hint { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 15; font-size: 12.5px; letter-spacing: 0.26em; color: rgba(243, 236, 224, 0.75); opacity: 0; transition: opacity .6s; pointer-events: none; }
-body.free-orbit #orbit-hint { opacity: 1; }
-body.free-orbit #scroll-world, body.free-orbit #sw-rail { opacity: 0; pointer-events: none; }
-body.free-orbit #scroll-world * { pointer-events: none !important; }
-body.free-orbit #viewport { z-index: 10; }
+/* ---------- free exploration ---------- */
+html.exploring, body.exploring { overflow: hidden; overscroll-behavior: none; }
+body.exploring #viewport { z-index: 10; cursor: grab; touch-action: none; }
+body.exploring #viewport:active { cursor: grabbing; }
+body.exploring .brand { color: var(--ivory); }
+body.exploring .pill { color: var(--ivory); background: rgba(20, 18, 22, 0.32); border-color: rgba(243, 236, 224, 0.2); }
+#scroll-world, #sw-rail { transition: opacity .7s ease; }
+body.exploring #scroll-world, body.exploring #sw-rail, body.exploring #intro-pill { opacity: 0 !important; pointer-events: none !important; }
+body.exploring #scroll-world * { pointer-events: none !important; }
+#explore-bar {
+  position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translate(-50%, 8px); z-index: 25;
+  display: flex; gap: 2px; padding: 5px; border-radius: 999px;
+  background: rgba(20, 18, 22, 0.32); border: 1px solid rgba(243, 236, 224, 0.14);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  opacity: 0; pointer-events: none; transition: opacity .6s ease, transform .6s ease;
+}
+body.exploring:not(.explore-leaving) #explore-bar { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+#explore-bar button {
+  font: 400 12.5px/1 var(--serif); letter-spacing: 0.2em; color: rgba(243, 236, 224, 0.78); background: transparent; border: 0;
+  padding: 10px 14px 10px 17px; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: background .3s, color .3s;
+}
+#explore-bar button:hover, #explore-bar button:focus-visible { background: rgba(243, 236, 224, 0.12); color: #f6efe2; outline: none; }
+#explore-hint {
+  position: fixed; left: 50%; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 58px); transform: translateX(-50%); z-index: 25; margin: 0;
+  font: 400 12px/1.6 var(--serif); letter-spacing: 0.18em; color: rgba(243, 236, 224, 0.7); white-space: nowrap;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5); opacity: 0; transition: opacity 1.2s ease; pointer-events: none;
+}
+#explore-hint.show { opacity: 1; }
+.hint-touch { display: none; }
+@media (pointer: coarse) { .hint-desk { display: none; } .hint-touch { display: inline; } }
 body.hud-hidden #scroll-world, body.hud-hidden #sw-rail, body.hud-hidden #topbar, body.hud-hidden #intro-pill { opacity: 0 !important; }
 .noscript { position: fixed; inset: 0; display: grid; place-items: center; color: var(--ink); z-index: 99; }
 
@@ -157,6 +182,12 @@ body.hud-hidden #scroll-world, body.hud-hidden #sw-rail, body.hud-hidden #topbar
   .sw-card p { font-size: 14.5px; }
   #sw-rail { right: 8px; gap: 10px; }
   #sw-rail button span { display: none; }
+  #explore-bar { left: 10px; right: 10px; transform: translateY(8px); overflow-x: auto; scrollbar-width: none; justify-content: flex-start; }
+  body.exploring:not(.explore-leaving) #explore-bar { transform: none; }
+  #explore-bar button { padding: 10px 11px 10px 13px; letter-spacing: 0.12em; font-size: 12px; }
+  #explore-hint { font-size: 11px; letter-spacing: 0.12em; }
+  .top-actions { gap: 6px; }
+  .pill { padding: 9px 12px; letter-spacing: 0.12em; font-size: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

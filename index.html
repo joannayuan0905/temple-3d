@@ -19,7 +19,7 @@
     <a class="brand" href="#top" data-goto="-1">靜檐</a>
     <div class="top-actions">
       <button id="btn-sound" class="pill" type="button" aria-pressed="false">聲音 · 靜</button>
-      <button id="btn-orbit" class="pill" type="button" aria-pressed="false">漫步</button>
+      <button id="btn-explore" class="pill" type="button" aria-pressed="false">自由探索</button>
     </div>
   </header>
 
@@ -76,7 +76,7 @@
         <p>什麼都不必想。<br />坐一會兒，再回到人間。</p>
         <div class="card-actions">
           <button class="sw-btn ghost" type="button" data-action="sound">聆聽鐘聲</button>
-          <button class="sw-btn ghost" type="button" data-action="orbit">四處走走</button>
+          <button class="sw-btn ghost" type="button" data-action="orbit">走進廟裡</button>
           <button class="sw-btn ghost" type="button" data-goto="-1">回到墨線</button>
         </div>
       </article>
@@ -96,7 +96,14 @@
     <button id="btn-skip" type="button">略過</button>
   </div>
 
-  <div id="orbit-hint">拖曳環顧 · 滾輪遠近 · 按 O 回到導覽</div>
+  <nav id="explore-bar" aria-label="快速前往">
+    <button type="button" data-jump="0">山門</button>
+    <button type="button" data-jump="1">廟埕中庭</button>
+    <button type="button" data-jump="2">天公爐</button>
+    <button type="button" data-jump="3">廊道燈籠</button>
+    <button type="button" data-jump="4">正殿神龕</button>
+  </nav>
+  <p id="explore-hint" aria-live="polite"><span class="hint-desk">拖曳環視　·　WASD／方向鍵行走　·　點地面前往　·　滾輪遠近　·　Esc 返回</span><span class="hint-touch">拖曳環視　·　輕點地面前往　·　雙指遠近</span></p>
   <noscript><p class="noscript">這個頁面需要 JavaScript 與 WebGL。</p></noscript>
   <script type="module" src="/src/main.ts"></script>
 </body>

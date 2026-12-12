@@ -297,7 +297,7 @@ export function giltCarving(size = 512): TexSet {
   const hd = hb.getContext('2d')!.getImageData(0, 0, size, size).data;
   const img = ctx.createImageData(size, size);
   const d = img.data;
-  const lo = [70, 40, 22], hi = [158, 122, 66];
+  const lo = [92, 64, 34], hi = [150, 116, 64];
   for (let i = 0; i < size * size; i++) {
     const v = hd[i * 4] / 255;
     const t = Math.min(1, Math.max(0, (v - 0.12) / 0.45));

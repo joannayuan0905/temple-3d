@@ -1,6 +1,5 @@
 import './style.css';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createMaterials, introU } from './materials';
 import { buildTemple, type FoldGroup } from './scene/temple';
@@ -12,6 +11,7 @@ import { worldUV } from './scene/geo';
 import { createPost } from './post';
 import { SCROLL_KEYFRAMES, sampleScrollCamera, getIntroCamera, INTRO_DRAW, INTRO_END, type CamSample } from './tour';
 import { Ambience } from './audio';
+import { Explorer, JUMPS, type Pose } from './explore';
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, smooth = THREE.MathUtils.smoothstep;
 const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
@@ -54,7 +54,7 @@ async function boot() {
   await loadFonts();
   const host = document.getElementById('viewport')!;
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-  const dpr = Math.min(devicePixelRatio, mobile ? 1.25 : 1.5);
+  let dpr = Math.min(devicePixelRatio, mobile ? 1.25 : 1.5);
   renderer.setPixelRatio(dpr);
   renderer.setSize(innerWidth, innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -117,7 +117,8 @@ async function boot() {
   const pill = document.getElementById('intro-pill')!;
   const phaseEl = document.getElementById('intro-phase')!;
   const btnSound = document.getElementById('btn-sound')!;
-  const btnOrbit = document.getElementById('btn-orbit')!;
+  const btnExplore = document.getElementById('btn-explore')!;
+  const exploreHint = document.getElementById('explore-hint')!;
 
   const maxScroll = () => Math.max(1, document.documentElement.scrollHeight - innerHeight);
   const center = (i: number) => {
@@ -168,7 +169,7 @@ async function boot() {
   }
   document.querySelectorAll<HTMLElement>('[data-goto]').forEach(el => el.addEventListener('click', e => {
     e.preventDefault();
-    if (mode === 'orbit') setMode('scroll');
+    if (mode === 'explore') { exitExplore(); return; }
     goToChapter(parseInt(el.dataset.goto!, 10));
   }));
   document.getElementById('btn-unfold')!.addEventListener('click', () => scrollToY(center(0), 5200));
@@ -188,49 +189,54 @@ async function boot() {
     t.setAttribute('aria-label', collapsed ? '展開說明' : '收合說明');
   }));
 
-  // ---------------- free orbit ----------------
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enabled = false;
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.06;
-  controls.minDistance = 2.5;
-  controls.maxDistance = 34;
-  controls.maxPolarAngle = Math.PI * 0.48;
-  controls.rotateSpeed = 0.5;
-  controls.zoomSpeed = 0.6;
-  controls.enablePan = false;
-  let mode: 'scroll' | 'orbit' = 'scroll';
-  function setMode(m: 'scroll' | 'orbit') {
-    mode = m;
-    body.classList.toggle('free-orbit', m === 'orbit');
-    btnOrbit.setAttribute('aria-pressed', String(m === 'orbit'));
-    btnOrbit.textContent = m === 'orbit' ? '回到導覽' : '漫步';
-    if (m === 'orbit') {
-      controls.target.copy(curTarget);
-      controls.enabled = true;
-      controls.update();
-    } else controls.enabled = false;
+  // ---------------- free exploration ----------------
+  let mode: 'scroll' | 'explore' = 'scroll';
+  const explorer = new Explorer(renderer.domElement, camera, scene, temple.shrine.bounds);
+  const tourPose: Pose = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 40 };
+  let hintTimer = 0;
+  const chapterStart = [0, 1, 2, 4, 1]; // which jump point each tour chapter hands over to
+  function setExploreUI(on: boolean) {
+    document.documentElement.classList.toggle('exploring', on);
+    body.classList.toggle('exploring', on);
+    btnExplore.setAttribute('aria-pressed', String(on));
+    btnExplore.textContent = on ? '返回導覽' : '自由探索';
   }
-  btnOrbit.addEventListener('click', () => setMode(mode === 'orbit' ? 'scroll' : 'orbit'));
+  function enterExplore() {
+    if (mode === 'explore') return;
+    if (introT < INTRO_END - 0.01) { window.scrollTo(0, center(0)); snapNext = true; introT = INTRO_END; }
+    mode = 'explore';
+    setExploreUI(true);
+    const ch = clamp(Math.round(prog * (chapters.length - 1)), 0, chapters.length - 1);
+    explorer.enter({ pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov }, JUMPS[chapterStart[ch]].pose());
+    exploreHint.classList.add('show');
+    clearTimeout(hintTimer);
+    hintTimer = window.setTimeout(() => exploreHint.classList.remove('show'), 7000);
+  }
+  function exitExplore() {
+    if (mode !== 'explore' || explorer.state === 'leaving') return;
+    exploreHint.classList.remove('show');
+    body.classList.add('explore-leaving');
+    explorer.leave(() => tourPose, () => {
+      mode = 'scroll';
+      curPos.copy(camera.position); curTarget.copy(explorer.lookTarget); curFov = camera.fov;
+      setExploreUI(false);
+      body.classList.remove('explore-leaving');
+    });
+  }
+  btnExplore.addEventListener('click', () => (mode === 'explore' ? exitExplore() : enterExplore()));
+  document.querySelectorAll<HTMLButtonElement>('[data-jump]').forEach(el => el.addEventListener('click', () => explorer.jump(JUMPS[parseInt(el.dataset.jump!, 10)].pose())));
   document.querySelectorAll<HTMLElement>('[data-action]').forEach(el => el.addEventListener('click', () => {
     if (el.dataset.action === 'sound') { if (!ambience.enabled) toggleSound(); else ambience.bell(0.9); }
-    if (el.dataset.action === 'orbit') setMode('orbit');
+    if (el.dataset.action === 'orbit') enterExplore();
   }));
-  const clampOrbit = () => {
-    const t = controls.target;
-    t.x = clamp(t.x, -9, 9); t.y = clamp(t.y, 0.8, 4); t.z = clamp(t.z, -13, 12);
-    camera.position.y = Math.max(camera.position.y, 0.9);
-    camera.position.x = clamp(camera.position.x, -40, 40);
-    camera.position.z = clamp(camera.position.z, -40, 45);
-  };
-  controls.addEventListener('change', clampOrbit);
 
   addEventListener('keydown', e => {
     if ((e.target as HTMLElement).closest('input,textarea')) return;
     const k = e.key.toLowerCase();
-    if (k === 'o' && introT > INTRO_END - 0.2) setMode(mode === 'orbit' ? 'scroll' : 'orbit');
+    if (k === 'escape' && mode === 'explore') exitExplore();
+    else if (k === 'f' || k === 'o') (mode === 'explore' ? exitExplore() : enterExplore());
     else if (k === 'h') body.classList.toggle('hud-hidden');
-    else if (k === 'r') { setMode('scroll'); goToChapter(-1); }
+    else if (k === 'r' && mode === 'scroll') goToChapter(-1);
     else if (k === 'm') toggleSound();
   });
 
@@ -256,6 +262,7 @@ async function boot() {
   const mS = new THREE.Matrix4(), eul = new THREE.Euler();
   const lanternMats = temple.lanterns.base.map(() => new THREE.Matrix4());
   const sunDir = new THREE.Vector3();
+  let exploreDoor = 0;
   let frame = 0, lastShadowSig = '', lastBellCh = -1, lastBellAt = 0, lastChapter = -1;
 
   if (skipIntro) requestAnimationFrame(() => window.scrollTo(0, center(0)));
@@ -271,7 +278,9 @@ async function boot() {
       scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry) { const g = m.geometry; const n = (g.index ? g.index.count : g.attributes.position.count) / 3 * ((m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1); out.push([`${m.name || m.type}:${(Array.isArray(m.material) ? 'multi' : m.material.type)}`, Math.round(n)]); } });
       return out.sort((a, b) => b[1] - a[1]).slice(0, 25);
     },
-    info: () => ({ introT, prog, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr }),
+    explore: (j = -1) => { if (j < 0) { if (mode === 'explore') exitExplore(); else enterExplore(); } else if (mode === 'explore') explorer.jump(JUMPS[j].pose()); else enterExplore(); },
+    walk: (x: number, z: number, yaw: number, pitch = 0) => { explorer.pos.set(x, 0, z); explorer.yaw = yaw; explorer.pitch = pitch; },
+    info: () => ({ introT, prog, mode, explore: explorer.state, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr }),
   };
 
   function moodAt(intro: number, p: number) {
@@ -330,10 +339,30 @@ async function boot() {
   addEventListener('resize', resize);
   resize();
 
+  // adaptive quality: if the frame rate stays low, step the render resolution down (never under 0.7)
+  const adaptive = !navigator.webdriver && params.get('hq') !== '1';
+  let perfAcc = 0, perfN = 0, perfCool = 0;
+  function adaptQuality(dt: number) {
+    if (!adaptive) return;
+    perfAcc += dt; perfN++;
+    if (perfCool > 0) { perfCool -= dt; perfAcc = 0; perfN = 0; return; }
+    if (perfN < 90) return;
+    const fps = perfN / perfAcc;
+    perfAcc = 0; perfN = 0;
+    if (fps < 34 && dpr > 0.7) {
+      dpr = Math.max(0.7, dpr - 0.2);
+      renderer.setPixelRatio(dpr);
+      resize();
+      perfCool = 2;
+    }
+  }
+
   const timer = new THREE.Timer();
   function tick(ts?: number) {
     timer.update(ts);
-    const dt = Math.min(0.05, timer.getDelta());
+    const rawDt = timer.getDelta();
+    const dt = Math.min(0.05, rawDt);
+    if (frame > 120 && document.visibilityState === 'visible') adaptQuality(Math.min(0.25, rawDt));
     const time = timer.getElapsed();
     frame++;
     introU.uTime.value = time;
@@ -399,7 +428,8 @@ async function boot() {
     post.uniforms.uVignette.value = mood.vignette;
 
     // ---- doors of the hall (chapter 4) ----
-    const open = smooth(prog, 0.52, 0.72) * (tFold >= INTRO_END - 0.01 ? 1 : 0);
+    exploreDoor = lerp(exploreDoor, mode === 'explore' ? 1 : 0, 1 - Math.exp(-dt * 2));
+    const open = Math.max(smooth(prog, 0.52, 0.72) * (tFold >= INTRO_END - 0.01 ? 1 : 0), exploreDoor);
     temple.hallDoors[0].rotation.y = open * 1.45;
     temple.hallDoors[1].rotation.y = -open * 1.45;
 
@@ -420,6 +450,7 @@ async function boot() {
     if (override.cam) { const c = override.cam; goal.pos.set(c[0], c[1], c[2]); goal.target.set(c[3], c[4], c[5]); goal.fov = c[6]; goal.aperture = 0.2; goal.focus = goal.pos.distanceTo(goal.target); }
     const portrait = clamp(1 + (1.25 - aspect) * 0.38 * (1 - (tour.wide ?? 0) * 0.6), 1, 1.5);
     const fovGoal = Math.min(goal.fov * portrait, 75);
+    tourPose.pos.copy(goal.pos); tourPose.target.copy(goal.target); tourPose.fov = fovGoal;
     if (mode === 'scroll') {
       // pointer parallax around the target (subtle; disabled with reduced motion)
       const pk = reduced ? 0 : 1 - Math.exp(-dt * 2.5);
@@ -439,14 +470,14 @@ async function boot() {
       camera.lookAt(curTarget);
       if (Math.abs(camera.fov - curFov) > 1e-3) { camera.fov = curFov; camera.updateProjectionMatrix(); }
     } else {
-      controls.update();
-      curPos.copy(camera.position); curTarget.copy(controls.target);
+      explorer.update(dt);
+      curPos.copy(camera.position); curTarget.copy(explorer.lookTarget);
     }
     const snapped = snapNext;
     snapNext = false;
     const dk = snapped ? 1 : 1 - Math.exp(-dt * 4);
-    aperture = lerp(aperture, mode === 'orbit' ? 0 : goal.aperture, dk);
-    focus = lerp(focus, mode === 'orbit' ? curPos.distanceTo(curTarget) : goal.focus, dk);
+    aperture = lerp(aperture, mode === 'explore' ? 0 : goal.aperture, dk);
+    focus = lerp(focus, mode === 'explore' ? 8 : goal.focus, dk);
     post.uniforms.uAperture.value = aperture;
     post.uniforms.uFocus.value = focus;
 

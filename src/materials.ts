@@ -207,7 +207,7 @@ export function createMaterials(mobile: boolean): Mats {
   const band = T.reliefBand(mobile ? 512 : 1024, mobile ? 64 : 128);
   band.map.repeat.set(3, 1); band.normal.repeat.set(3, 1);
   const gc = T.giltCarving(ts);
-  for (const t of [gc.map, gc.normal, gc.rough!]) t.repeat.set(3.2, 3.2);
+  for (const t of [gc.map, gc.normal, gc.rough!]) t.repeat.set(2.4, 2.4);
   const beam = T.beamPainting(mobile ? 1024 : 2048, mobile ? 128 : 256);
   const skirt = T.tableSkirt();
   const silk = T.shrineSilk();
@@ -237,7 +237,7 @@ export function createMaterials(mobile: boolean): Mats {
     earth: std({ map: ea.map, normalMap: ea.normal, roughness: 0.97, color: '#c4baa9' }, { ground: true }),
     interiorFloor: std({ ...P(terracotta, 0.9), roughness: 0.85, color: '#9a7a66' }),
     gilt: std({ color: '#a8874f', roughnessMap: gc.rough, roughness: 0.7, metalness: 0.75, normalMap: br.normal, normalScale: new THREE.Vector2(0.25, 0.25) }),
-    giltCarve: std({ map: gc.map, normalMap: gc.normal, normalScale: new THREE.Vector2(1.0, 1.0), roughnessMap: gc.rough, roughness: 0.8, metalness: 0.65, color: '#ffffff' }),
+    giltCarve: std({ map: gc.map, normalMap: gc.normal, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: gc.rough, roughness: 0.8, metalness: 0.65, color: '#ffffff' }),
     niche: std({ map: silk.map, normalMap: silk.normal, emissiveMap: silk.map, color: '#ffffff', emissive: new THREE.Color('#ff9a60'), emissiveIntensity: 0.0, roughness: 0.85 }),
     silk: std({ map: silk.map, normalMap: silk.normal, color: '#ffffff', roughness: 0.75, side: THREE.DoubleSide }),
     cloth: std({ color: '#5a2219', roughness: 0.92, normalMap: silk.normal, normalScale: new THREE.Vector2(0.4, 0.4) }),
