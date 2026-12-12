@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>靜檐 · 歸心之所</title>
+  <meta name="description" content="一座安靜的台灣廟宇，從一張水墨平面圖折疊立起。滾動，走過廟埕、天公爐與正殿的微光。" />
+  <meta name="theme-color" content="#ebe4d6" />
+  <link rel="icon" href="/temple-3d/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Serif+TC:wght@300;400;500&display=swap" rel="stylesheet" />
+  <script type="module" crossorigin src="/temple-3d/assets/index-BAm95m4A.js"></script>
+  <link rel="stylesheet" crossorigin href="/temple-3d/assets/index-DhIxzn-x.css">
+</head>
+<body>
+  <div id="viewport" aria-hidden="true"></div>
+  <div id="paper-veil" aria-hidden="true"></div>
+
+  <header id="topbar">
+    <a class="brand" href="#top" data-goto="-1">靜檐</a>
+    <div class="top-actions">
+      <button id="btn-sound" class="pill" type="button" aria-pressed="false">聲音 · 靜</button>
+      <button id="btn-orbit" class="pill" type="button" aria-pressed="false">漫步</button>
+    </div>
+  </header>
+
+  <main id="scroll-world">
+    <section class="sw-hero" id="top" data-chapter="-1">
+      <div class="hero-scrim" aria-hidden="true"></div>
+      <div class="sw-hero-inner">
+        <p class="sw-eyebrow">一座安靜的廟 · 水墨平面圖</p>
+        <h1 class="hero-title">
+          <img class="hero-title-img" src="/temple-3d/assets/title-ink-sumi.webp" alt="靜檐 · 歸心之所" width="1099" height="898" decoding="async" />
+          <span class="sr-only">靜檐 · 歸心之所</span>
+        </h1>
+        <p class="hero-sub">從一張墨線開始。<br />慢慢往下，讓它立起來。</p>
+        <button id="btn-unfold" class="sw-btn" type="button">展開</button>
+      </div>
+      <div class="scroll-cue" aria-hidden="true"><span>向下滾動</span><i></i></div>
+    </section>
+
+    <div class="fold-spacer" aria-hidden="true"></div>
+
+    <section class="sw-chapter align-bl" data-chapter="0" id="ch-1">
+      <article class="sw-card">
+        <p class="sw-eyebrow">第一章 · 01 / 05</p>
+        <h2 class="ink-h2">墨線成殿</h2>
+        <p>一筆一畫，從紙上立起。<br />飛簷在暮色裡，輕輕翹向天邊。</p>
+      </article>
+    </section>
+    <section class="sw-chapter align-br" data-chapter="1" id="ch-2">
+      <article class="sw-card">
+        <p class="sw-eyebrow">第二章 · 02 / 05</p>
+        <h2 class="ink-h2">廟埕石階</h2>
+        <p>跨過門檻，腳步自然放慢。<br />青石微涼，燈一盞一盞亮著。</p>
+      </article>
+    </section>
+    <section class="sw-chapter align-tl" data-chapter="2" id="ch-3">
+      <article class="sw-card">
+        <p class="sw-eyebrow">第三章 · 03 / 05</p>
+        <h2 class="ink-h2">天公爐畔</h2>
+        <p>細煙緩緩上升。<br />把白天的雜念，留在門外。</p>
+      </article>
+    </section>
+    <section class="sw-chapter align-bl" data-chapter="3" id="ch-4">
+      <article class="sw-card">
+        <p class="sw-eyebrow">第四章 · 04 / 05</p>
+        <h2 class="ink-h2">正殿微光</h2>
+        <p>推開木格門，光落在地上。<br />這裡很靜，靜得聽見自己的呼吸。</p>
+      </article>
+    </section>
+    <section class="sw-chapter sw-finale align-tr" data-chapter="4" id="ch-5">
+      <article class="sw-card">
+        <p class="sw-eyebrow">第五章 · 05 / 05</p>
+        <h2 class="ink-h2">靜心片刻</h2>
+        <p>什麼都不必想。<br />坐一會兒，再回到人間。</p>
+        <div class="card-actions">
+          <button class="sw-btn ghost" type="button" data-action="sound">聆聽鐘聲</button>
+          <button class="sw-btn ghost" type="button" data-action="orbit">四處走走</button>
+          <button class="sw-btn ghost" type="button" data-goto="-1">回到墨線</button>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <nav id="sw-rail" aria-label="章節">
+    <button type="button" data-goto="0"><span>墨線成殿</span></button>
+    <button type="button" data-goto="1"><span>廟埕石階</span></button>
+    <button type="button" data-goto="2"><span>天公爐畔</span></button>
+    <button type="button" data-goto="3"><span>正殿微光</span></button>
+    <button type="button" data-goto="4"><span>靜心片刻</span></button>
+  </nav>
+
+  <div id="intro-pill" aria-live="polite">
+    <span id="intro-phase">01 · 墨線平面</span>
+    <button id="btn-skip" type="button">略過</button>
+  </div>
+
+  <div id="orbit-hint">拖曳環顧 · 滾輪遠近 · 按 O 回到導覽</div>
+  <noscript><p class="noscript">這個頁面需要 JavaScript 與 WebGL。</p></noscript>
+</body>
+</html>
