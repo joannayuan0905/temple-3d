@@ -3,112 +3,162 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>靜檐 · 歸心之所</title>
-  <meta name="description" content="一座安靜的台灣廟宇，從一張水墨平面圖折疊立起。滾動，走過廟埕、天公爐與正殿的微光。" />
+  <title>靜檐 · 台灣廟宇 3D 導覽</title>
+  <meta name="description" content="台灣廟宇 3D 導覽：三川門、廟埕、天公爐、側廊、正殿與神桌。可以往下捲動導覽，也可以自由逛逛、敲鐘、擲筊。" />
   <meta name="theme-color" content="#ebe4d6" />
   <link rel="icon" href="/temple-3d/favicon.svg" type="image/svg+xml" />
   <link rel="preload" as="fetch" crossorigin href="./models/guan-yu.glb" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Serif+TC:wght@300;400;500&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="/temple-3d/assets/index-C8zkjqXn.js"></script>
-  <link rel="stylesheet" crossorigin href="/temple-3d/assets/index-C1ntjNQg.css">
+  <script>
+    // Boot watchdog: if the app script fails to load or throws before the scene is ready,
+    // replace the endless loading bar with a readable message (main.ts calls __bootFail too).
+    (function () {
+      function fail(msg) {
+        if (document.body && document.body.classList.contains('ready')) return;
+        var v = document.getElementById('paper-veil');
+        if (!v) { document.addEventListener('DOMContentLoaded', function () { fail(msg); }); return; }
+        v.classList.add('failed');
+        var m = v.querySelector('.veil-msg');
+        if (m) m.textContent = msg;
+      }
+      window.__bootFail = fail;
+      addEventListener('error', function (e) {
+        var t = e.target;
+        if (t && t !== window && (t.tagName === 'SCRIPT' || (t.tagName === 'LINK' && t.rel === 'modulepreload'))) fail('程式檔案載入失敗，請檢查網路後重新整理。');
+        else if (t === window || !t) fail('程式發生錯誤，畫面無法顯示：' + (e.message || '未知錯誤'));
+      }, true);
+      addEventListener('unhandledrejection', function (e) { fail('載入時發生錯誤：' + ((e.reason && e.reason.message) || e.reason || '未知錯誤')); });
+      setTimeout(function () { fail("載入時間過長。若一直停在這裡，請重新整理頁面，或改用其他瀏覽器。"); }, 25000);
+    })();
+  </script>
+  <script type="module" crossorigin src="/temple-3d/assets/index-URt5-FfV.js"></script>
+  <link rel="stylesheet" crossorigin href="/temple-3d/assets/index-D7LIM56L.css">
 </head>
 <body>
   <div id="viewport" aria-hidden="true"></div>
-  <div id="paper-veil" aria-hidden="true"><div class="veil-mark">靜檐</div><div class="veil-bar"><i></i></div></div>
+  <div id="paper-veil" role="status" aria-live="polite">
+    <div class="veil-mark">靜檐</div>
+    <div class="veil-bar"><i></i></div>
+    <div class="veil-error">
+      <p class="veil-msg">載入失敗。</p>
+      <button type="button" onclick="location.reload()">重新整理</button>
+    </div>
+  </div>
 
   <header id="topbar">
     <a class="brand" href="#top" data-goto="-1">靜檐</a>
     <div class="top-actions">
-      <button id="btn-sound" class="pill" type="button" aria-pressed="false">聲音 · 靜</button>
-      <button id="btn-explore" class="pill" type="button" aria-pressed="false">自由探索</button>
+      <button id="btn-bell" class="pill" type="button">敲鐘</button>
+      <button id="btn-sound" class="pill" type="button" aria-pressed="false">音效 關</button>
+      <button id="btn-explore" class="pill primary" type="button" aria-pressed="false">自由逛逛</button>
     </div>
   </header>
 
-  <p id="credit" lang="zh-Hant-TW">3D 神像掃描：<a href="https://sketchfab.com/3d-models/guan-gong-011m-196bb8d09de94faea76cc5b58731536d" target="_blank" rel="noopener noreferrer license">Guan gong_01(1M)</a> by <a href="https://sketchfab.com/pan.jin.art" target="_blank" rel="noopener noreferrer">pan.jin.art</a> (<a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer license">CC BY 4.0</a>)</p>
+  <p id="credit" lang="zh-Hant-TW">關聖帝君 3D 掃描：<a href="https://sketchfab.com/3d-models/guan-gong-011m-196bb8d09de94faea76cc5b58731536d" target="_blank" rel="noopener noreferrer">Guan gong_01</a> by <a href="https://sketchfab.com/pan.jin.art" target="_blank" rel="noopener noreferrer">pan.jin.art</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer license">CC BY 4.0</a>）</p>
 
   <main id="scroll-world">
     <section class="sw-hero" id="top" data-chapter="-1">
       <div class="hero-scrim" aria-hidden="true"></div>
       <div class="sw-hero-inner">
-        <p class="sw-eyebrow">一座安靜的廟 · 水墨平面圖</p>
+        <p class="sw-eyebrow">三川門・廟埕・天公爐・正殿</p>
         <h1 class="hero-title">
-          <img class="hero-title-img" src="/temple-3d/assets/title-ink-sumi.webp" alt="靜檐 · 歸心之所" width="1099" height="898" decoding="async" />
-          <span class="sr-only">靜檐 · 歸心之所</span>
+          <img class="hero-title-img" src="/temple-3d/assets/title-jingyan.webp" alt="靜檐" width="1034" height="532" decoding="async" />
+          <span class="hero-title-sub">台灣廟宇 3D 導覽</span>
         </h1>
-        <p class="hero-sub">從一張墨線開始。<br />慢慢往下，讓它立起來。</p>
-        <button id="btn-unfold" class="sw-btn" type="button">展開</button>
+        <p class="hero-sub">往下捲動，平面圖會變成 3D 廟宇。</p>
+        <div class="hero-actions">
+          <button id="btn-unfold" class="sw-btn" type="button">開始導覽</button>
+          <button class="sw-btn ghost-ink" type="button" data-action="orbit">自由逛逛</button>
+        </div>
       </div>
-      <div class="scroll-cue" aria-hidden="true"><span>向下滾動</span><i></i></div>
+      <div class="scroll-cue"><span>往下捲動</span></div>
     </section>
 
     <div class="fold-spacer" aria-hidden="true"></div>
 
     <section class="sw-chapter align-bl" data-chapter="0" id="ch-1">
       <article class="sw-card">
-        <p class="sw-eyebrow">第一章 · 01 / 05</p>
-        <h2 class="ink-h2">墨線成殿</h2>
-        <p>一筆一畫，從紙上立起。<br />飛簷在暮色裡，輕輕翹向天邊。</p>
+        <p class="sw-eyebrow">01 / 05</p>
+        <h2 class="ink-h2">三川門</h2>
+        <p>廟的正門。中門最高，左右各一扇小門；屋脊尾端分岔上翹，叫做燕尾脊。</p>
       </article>
     </section>
     <section class="sw-chapter align-br" data-chapter="1" id="ch-2">
       <article class="sw-card">
-        <p class="sw-eyebrow">第二章 · 02 / 05</p>
-        <h2 class="ink-h2">廟埕石階</h2>
-        <p>跨過門檻，腳步自然放慢。<br />青石微涼，燈一盞一盞亮著。</p>
+        <p class="sw-eyebrow">02 / 05</p>
+        <h2 class="ink-h2">廟埕</h2>
+        <p>進門後的石板廣場。兩側是側廊，簷下每一開間掛一盞燈籠。</p>
       </article>
     </section>
     <section class="sw-chapter align-tl" data-chapter="2" id="ch-3">
       <article class="sw-card">
-        <p class="sw-eyebrow">第三章 · 03 / 05</p>
-        <h2 class="ink-h2">天公爐畔</h2>
-        <p>細煙緩緩上升。<br />把白天的雜念，留在門外。</p>
+        <p class="sw-eyebrow">03 / 05</p>
+        <h2 class="ink-h2">天公爐</h2>
+        <p>拜天公的大香爐。進廟先在這裡上香，再進正殿。</p>
       </article>
     </section>
     <section class="sw-chapter align-bl" data-chapter="3" id="ch-4">
       <article class="sw-card">
-        <p class="sw-eyebrow">第四章 · 04 / 05</p>
-        <h2 class="ink-h2">正殿微光</h2>
-        <p>推開木格門，光落在地上。<br />這裡很靜，靜得聽見自己的呼吸。</p>
+        <p class="sw-eyebrow">04 / 05</p>
+        <h2 class="ink-h2">正殿</h2>
+        <p>供奉主神關聖帝君的大殿。兩側牆邊是光明燈和籤詩櫃。</p>
       </article>
     </section>
     <section class="sw-chapter sw-finale align-tr" data-chapter="4" id="ch-5">
       <article class="sw-card">
         <button class="card-toggle" type="button" aria-expanded="true" aria-label="收合說明">－</button>
-        <p class="sw-eyebrow">第五章 · 05 / 05</p>
-        <h2 class="ink-h2">靜心片刻</h2>
-        <p>什麼都不必想。<br />坐一會兒，再回到人間。</p>
+        <p class="sw-eyebrow">05 / 05</p>
+        <h2 class="ink-h2">神桌</h2>
+        <p>桌上有燭台、香爐、鮮花、水果和三杯茶。可以在這裡擲筊問事。</p>
         <div class="card-actions">
-          <button class="sw-btn ghost" type="button" data-action="sound">聆聽鐘聲</button>
-          <button class="sw-btn ghost" type="button" data-action="orbit">走進廟裡</button>
-          <button class="sw-btn ghost" type="button" data-goto="-1">回到墨線</button>
+          <button class="sw-btn primary" type="button" data-action="toss">擲筊</button>
+          <button class="sw-btn ghost" type="button" data-action="bell">敲鐘</button>
+          <button class="sw-btn ghost" type="button" data-action="orbit">自由逛逛</button>
+          <button class="sw-btn ghost" type="button" data-goto="-1">回到開頭</button>
         </div>
       </article>
     </section>
   </main>
 
   <nav id="sw-rail" aria-label="章節">
-    <button type="button" data-goto="0"><span>墨線成殿</span></button>
-    <button type="button" data-goto="1"><span>廟埕石階</span></button>
-    <button type="button" data-goto="2"><span>天公爐畔</span></button>
-    <button type="button" data-goto="3"><span>正殿微光</span></button>
-    <button type="button" data-goto="4"><span>靜心片刻</span></button>
+    <button type="button" data-goto="0"><span>三川門</span></button>
+    <button type="button" data-goto="1"><span>廟埕</span></button>
+    <button type="button" data-goto="2"><span>天公爐</span></button>
+    <button type="button" data-goto="3"><span>正殿</span></button>
+    <button type="button" data-goto="4"><span>神桌</span></button>
   </nav>
 
   <div id="intro-pill" aria-live="polite">
-    <span id="intro-phase">01 · 墨線平面</span>
+    <span id="intro-phase">平面圖</span>
     <button id="btn-skip" type="button">略過</button>
   </div>
 
+  <!-- first-person HUD -->
+  <p id="fp-zone" aria-live="polite"></p>
   <nav id="explore-bar" aria-label="快速前往">
-    <button type="button" data-jump="0">山門</button>
-    <button type="button" data-jump="1">廟埕中庭</button>
+    <button type="button" data-jump="0">三川門</button>
+    <button type="button" data-jump="1">廟埕</button>
     <button type="button" data-jump="2">天公爐</button>
-    <button type="button" data-jump="3">廊道燈籠</button>
-    <button type="button" data-jump="4">正殿神龕</button>
+    <button type="button" data-jump="3">側廊</button>
+    <button type="button" data-jump="4">正殿</button>
   </nav>
-  <p id="explore-hint" aria-live="polite"><span class="hint-desk">拖曳環視　·　WASD／方向鍵行走　·　點地面前往　·　滾輪遠近　·　Esc 返回</span><span class="hint-touch">拖曳環視　·　輕點地面前往　·　雙指遠近</span></p>
+  <p id="explore-hint" aria-live="polite"><span class="hint-desk">WASD 移動　·　拖曳／←→ 轉視角　·　Shift 快走　·　E 互動　·　Esc 離開</span><span class="hint-touch">左下搖桿 移動　·　拖曳畫面 轉視角</span></p>
+  <div id="fp-stick" aria-hidden="true"><i></i></div>
+  <button id="fp-act" type="button" hidden><kbd>E</kbd><span>擲筊</span></button>
+
+  <!-- 擲筊 result -->
+  <div id="toss-card" role="dialog" aria-modal="false" aria-labelledby="toss-title" hidden>
+    <p id="toss-title" class="toss-title"></p>
+    <p id="toss-body" class="toss-body"></p>
+    <div class="toss-actions">
+      <button id="btn-retoss" class="sw-btn primary" type="button">再擲一次</button>
+      <button id="btn-toss-close" class="sw-btn ghost" type="button">收起</button>
+    </div>
+  </div>
+  <p id="toss-status" aria-live="polite"></p>
+
   <noscript><p class="noscript">這個頁面需要 JavaScript 與 WebGL。</p></noscript>
 </body>
 </html>
