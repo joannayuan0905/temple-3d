@@ -14,7 +14,8 @@
 
 ## 技術
 
-- Vite + TypeScript + Three.js，沒有外部 3D 模型或貼圖檔
+- Vite + TypeScript + Three.js
+- 正殿關聖帝君坐像：以參考圖經 TRELLIS（image-to-3D）生成的 GLB（`public/models/guan-yu.glb`，約 1.5 MB、43k 三角面，自帶雕花寶座），`tools/prep_glb.py` 補上平滑法線、轉 JPEG 貼圖；載入前顯示空寶座，載入失敗也保留空寶座
 - 石紋、檜木紋、朱漆、屋瓦、木格門都用 CanvasTexture 程序化產生（含 bump／roughness）
 - 平面圖 canvas 和每個 3D 摺紙樞紐都讀同一份 `src/layout.ts`，墨線剛好落在牆體下方，比例 1:1
 - 單一後製 pass 處理：景深（16-tap Vogel disk）、開場期間的 Scharr 墨線輪廓、ACES Filmic 色調映射、暈影與細微顆粒

@@ -280,7 +280,7 @@ async function boot() {
     },
     explore: (j = -1) => { if (j < 0) { if (mode === 'explore') exitExplore(); else enterExplore(); } else if (mode === 'explore') explorer.jump(JUMPS[j].pose()); else enterExplore(); },
     walk: (x: number, z: number, yaw: number, pitch = 0) => { explorer.pos.set(x, 0, z); explorer.yaw = yaw; explorer.pitch = pitch; },
-    info: () => ({ introT, prog, mode, explore: explorer.state, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr }),
+    info: () => ({ introT, prog, mode, statue: temple.shrine.statue.userData.loaded ?? false, explore: explorer.state, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr }),
   };
 
   function moodAt(intro: number, p: number) {
@@ -444,6 +444,12 @@ async function boot() {
       const fw = smooth(prog, 0.8, 1.0) * (1 - aspect);
       tour.target.x = lerp(tour.target.x, -1.2, fw);
       tour.pos.x = lerp(tour.pos.x, tour.pos.x - 4, fw);
+    }
+    if (aspect < 1) {
+      // portrait 正殿: tilt down and rise a little so the altar and its 合境平安 桌裙 sit above the chapter card
+      const hw = (1 - smooth(Math.abs(prog - 0.75), 0.06, 0.2)) * clamp((1 - aspect) * 2, 0, 1);
+      tour.pos.y += 0.3 * hw;
+      tour.target.y -= 1.45 * hw;
     }
     if (tFold < INTRO_END - 1e-3) getIntroCamera(tFold, aspect, tour, goal, up);
     else { goal.pos.copy(tour.pos); goal.target.copy(tour.target); goal.fov = tour.fov; goal.aperture = tour.aperture; goal.focus = tour.focus; up.set(0, 1, 0); }

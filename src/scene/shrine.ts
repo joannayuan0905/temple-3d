@@ -5,9 +5,7 @@ import { rand } from '../textures';
 import { box, cyl, roofGeo, type Builder } from './geo';
 import { lathe, taperTube } from './craft';
 import { L } from '../layout';
-import {
-  sdCapsule, sdEllipsoid, sdRoundBox, sdFrustum, smin, surfaceNets, netToGeometry, type Vec,
-} from './sdf';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 // 正殿神龕: recessed, layered gilt shrine cabinet with a small swallowtail roof, silk backdrop and
 // drapes; the seated deity (inspired by 行天宮 關聖帝君 — red face, long five-strand beard,
@@ -15,7 +13,7 @@ import {
 // bronze candlesticks and censers, 籤筒, 筊杯, offerings and kneeling cushions.
 
 export interface Shrine {
-  statue: THREE.Mesh;
+  statue: THREE.Group;      // 神像 (GLB loads async into this group; empty throne until then)
   key: THREE.SpotLight;      // soft key from above the niche lip
   rim: THREE.PointLight;     // contour light behind the figure
   flames: THREE.Vector3[];   // candle flame positions (world, before fold transform)
@@ -25,180 +23,66 @@ export interface Shrine {
 const strip = (g: THREE.BufferGeometry) => { const n = g.index ? g.toNonIndexed() : g; if (n.attributes.uv) n.deleteAttribute('uv'); return n; };
 
 // ------------------------------------------------------------------------------------------------
-// Statue SDF (local units: meters; y up from the seat platform; +z faces the worshipper)
+// Statue: 關聖帝君坐像 GLB (TRELLIS, image-to-3D; carries its own carved throne). Local frame of the
+// file: y up, +z faces the worshipper, bounds ≈ x±0.48 y±0.5 z±0.32.
 // ------------------------------------------------------------------------------------------------
-type Region = 'skin' | 'beard' | 'robe' | 'gold' | 'boot' | 'jade' | 'dark';
+const STATUE_URL = `${import.meta.env.BASE_URL}models/guan-yu.glb`;
 
-function mirror(p: Vec): Vec { return [Math.abs(p[0]), p[1], p[2]]; }
-
-function statueParts(p: Vec) {
-  const m = mirror(p);
-  const [x, y, z] = p;
-  // -- lower robe: thighs + front drape, gentle vertical folds
-  const thighs = sdCapsule(m, [0.13, 0.5, -0.02], [0.155, 0.49, 0.36], 0.13, 0.12);
-  let skirt = sdRoundBox(p, [0, 0.27, 0.35], [0.31, 0.27, 0.12], 0.08);
-  const flare = sdFrustum(p, [0, 0, 0.3], 0.02, 0.4, 0.4, 0.32, 1.0, 0.55);
-  skirt = smin(skirt, flare, 0.08);
-  let lower = smin(thighs, skirt, 0.1);
-  if (z > 0.15 && y < 0.55) {
-    const fold = Math.sin(x * 46 + Math.sin(y * 9) * 1.4) * 0.011 * Math.min(1, (0.55 - y) * 5);
-    lower += fold;
-  }
-  // -- torso, belly, shoulders, upper arms with heavy sleeves
-  let torso = sdRoundBox(p, [0, 0.8, -0.01], [0.2, 0.26, 0.13], 0.12);
-  torso = smin(torso, sdEllipsoid(p, [0, 0.87, 0.03], [0.24, 0.16, 0.15]), 0.08);
-  torso = smin(torso, sdEllipsoid(p, [0, 0.6, 0.06], [0.25, 0.15, 0.18]), 0.1);
-  torso = smin(torso, sdEllipsoid(m, [0.22, 0.97, 0.0], [0.11, 0.08, 0.11]), 0.07);
-  const upperArm = sdCapsule(m, [0.27, 0.95, 0.0], [0.33, 0.68, 0.07], 0.085, 0.1);
-  // right forearm (statue's right = -x) lifts to stroke the beard; left forearm rests on the knee
-  const rFore = sdCapsule(p, [-0.33, 0.68, 0.07], [-0.12, 0.87, 0.2], 0.08, 0.055);
-  const rSleeve = sdEllipsoid(p, [-0.28, 0.58, 0.15], [0.11, 0.17, 0.1]);
-  const lFore = sdCapsule(p, [0.33, 0.68, 0.07], [0.24, 0.56, 0.37], 0.085, 0.07);
-  const lSleeve = sdEllipsoid(p, [0.33, 0.48, 0.22], [0.1, 0.16, 0.12]);
-  let robe = smin(lower, torso, 0.1);
-  robe = smin(robe, upperArm, 0.06);
-  robe = smin(robe, smin(rFore, rSleeve, 0.08), 0.05);
-  robe = smin(robe, smin(lFore, lSleeve, 0.08), 0.05);
-  // -- jade belt (玉帶): a loose elliptic ring, lower in front
-  const by = 0.6 - Math.max(0, z) * 0.15;
-  const ringR = Math.hypot(x / 0.285, (z - 0.06) / 0.215) - 1;
-  let belt = Math.hypot(ringR * 0.24, (y - by) * 0.8) - 0.026;
-  // shoulder plates (披膊) under the robe edge — gilt
-  belt = Math.min(belt, sdEllipsoid(m, [0.25, 0.955, 0.01], [0.12, 0.07, 0.125]));
-  // -- skin: neck, head, ears, nose, hands
-  let skin = sdCapsule(p, [0, 0.97, 0.0], [0, 1.08, 0.02], 0.056);
-  skin = smin(skin, sdEllipsoid(p, [0, 1.16, 0.03], [0.1, 0.125, 0.108]), 0.03);
-  skin = smin(skin, sdEllipsoid(p, [0, 1.11, 0.06], [0.07, 0.05, 0.06]), 0.03); // jaw / cheeks
-  skin = Math.min(skin, sdEllipsoid(m, [0.088, 1.15, 0.012], [0.018, 0.032, 0.016]));
-  skin = smin(skin, sdEllipsoid(p, [0, 1.15, 0.14], [0.017, 0.034, 0.022]), 0.012);
-  const hands = Math.min(
-    sdEllipsoid(p, [-0.085, 0.9, 0.235], [0.03, 0.048, 0.03]),
-    sdEllipsoid(p, [0.225, 0.545, 0.43], [0.05, 0.034, 0.064]),
-  );
-  skin = Math.min(skin, hands);
-  // -- beard: five long strands + drooping moustache, brows (臥蠶眉), eye lines (鳳眼)
-  let beard = sdCapsule(p, [0, 1.075, 0.112], [0.0, 0.78, 0.185], 0.038, 0.014);
-  beard = smin(beard, sdCapsule(m, [0.045, 1.095, 0.085], [0.085, 0.84, 0.145], 0.026, 0.01), 0.025);
-  beard = smin(beard, sdCapsule(m, [0.07, 1.12, 0.06], [0.1, 0.95, 0.1], 0.018, 0.008), 0.02);
-  beard += Math.sin(y * 120 + x * 40) * 0.0025;
-  beard = Math.min(beard, sdCapsule(m, [0.008, 1.118, 0.142], [0.06, 1.095, 0.115], 0.009, 0.005));
-  const brows = sdCapsule(m, [0.014, 1.198, 0.133], [0.07, 1.212, 0.112], 0.011, 0.007);
-  const eyes = sdCapsule(m, [0.022, 1.172, 0.134], [0.062, 1.18, 0.118], 0.0055, 0.004);
-  const dark = Math.min(brows, eyes);
-  // -- crown: cap, front plaque, pillar to the 冕板 (board is separate geometry)
-  let crown = sdFrustum(p, [0, 0, 0.015], 1.22, 1.34, 0.108, 0.116, 1.0, 1.06);
-  crown = smin(crown, sdEllipsoid(p, [0, 1.29, 0.105], [0.075, 0.06, 0.02]), 0.02);
-  crown = Math.min(crown, sdCapsule(p, [0, 1.32, 0.0], [0, 1.37, 0.0], 0.03));
-  crown = Math.min(crown, sdEllipsoid(m, [0.105, 1.26, 0.0], [0.02, 0.05, 0.05]));
-  // -- boots peeking from the hem
-  const boots = sdEllipsoid(m, [0.15, 0.05, 0.5], [0.07, 0.05, 0.11]);
-  return { robe, belt, skin, beard, dark, crown, boots };
-}
-
-function statueSDF(p: Vec) {
-  const s = statueParts(p);
-  let d = smin(s.robe, s.skin, 0.025);
-  d = Math.min(d, s.belt, s.beard, s.dark, s.crown, s.boots);
-  return d;
-}
-
-function regionAt(p: Vec): Region {
-  const s = statueParts(p);
-  const cand: [number, Region][] = [[s.robe, 'robe'], [s.belt, 'jade'], [s.skin, 'skin'], [s.beard, 'beard'], [s.dark, 'dark'], [s.crown, 'gold'], [s.boots, 'boot']];
-  let best = cand[0];
-  for (const c of cand) if (c[0] < best[0] - 1e-4) best = c;
-  let r = best[1];
-  if (r === 'robe') {
-    const [x, y, z] = p;
-    const ax = Math.abs(x);
-    // old-gold trim: hem, collar V, sleeve cuffs, front panel edges, armour plate on the chest
-    if (y < 0.07) r = 'gold';
-    else if (z > 0.05 && y > 0.72 && y < 1.0 && Math.abs(ax - (1.0 - y) * 0.48) < 0.011) r = 'gold';
-    else if (Math.hypot(x + 0.12, y - 0.87, z - 0.2) < 0.07 && Math.hypot(x + 0.12, y - 0.87, z - 0.2) > 0.055) r = 'gold';
-    else if (Math.hypot(x - 0.24, y - 0.56, z - 0.37) < 0.095 && Math.hypot(x - 0.24, y - 0.56, z - 0.37) > 0.068) r = 'gold';
-    else if (z > 0.3 && y < 0.5 && Math.abs(ax - 0.2) < 0.012) r = 'gold';
-  }
-  return r;
-}
-
-const REGION_LOOK: Record<Region, { c: string; m: number; r: number; pat: number }> = {
-  skin: { c: '#86362a', m: 0.0, r: 0.4, pat: 0 },  // aged red lacquer (赤面)
-  beard: { c: '#14110f', m: 0.0, r: 0.72, pat: 0 },
-  dark: { c: '#0f0c0a', m: 0.0, r: 0.6, pat: 0 },
-  robe: { c: '#3b4d40', m: 0.05, r: 0.6, pat: 1 },  // deep green robe with faint gold roundels
-  gold: { c: '#a3834c', m: 0.82, r: 0.4, pat: 0 },
-  jade: { c: '#9a7b46', m: 0.75, r: 0.42, pat: 0 },
-  boot: { c: '#17130f', m: 0.0, r: 0.55, pat: 0 },
-};
-
-function buildStatueGeometry(mobile: boolean) {
-  const h = mobile ? 0.016 : 0.0105;
-  const net = surfaceNets(statueSDF, [-0.46, -0.01, -0.22], [0.46, 1.42, 0.66], h);
-  const g = netToGeometry(net);
-  const n = net.positions.length / 3;
-  const col = new Float32Array(n * 3), mr = new Float32Array(n * 3);
-  const c = new THREE.Color();
-  for (let i = 0; i < n; i++) {
-    const p: Vec = [net.positions[i * 3], net.positions[i * 3 + 1], net.positions[i * 3 + 2]];
-    const look = REGION_LOOK[regionAt(p)];
-    c.set(look.c).convertSRGBToLinear();
-    // carved-wood patina: darken recesses (low y, inner folds) a touch, brighten the knees and shoulders
-    // SDF ambient occlusion along the normal: deepens folds, armpits, beard and sleeve undersides
-    const nx0 = net.normals[i * 3], ny0 = net.normals[i * 3 + 1], nz0 = net.normals[i * 3 + 2];
-    let occ = 0, w = 1;
-    for (let k = 1; k <= 5; k++) {
-      const dd = k * 0.018;
-      occ += w * Math.max(0, dd - statueSDF([p[0] + nx0 * dd, p[1] + ny0 * dd, p[2] + nz0 * dd]));
-      w *= 0.55;
-    }
-    const ao = Math.max(0.35, 1 - occ * 14);
-    const v = ao * (0.92 + 0.08 * Math.sin(p[0] * 31 + p[1] * 17) * Math.cos(p[2] * 23));
-    col[i * 3] = c.r * v; col[i * 3 + 1] = c.g * v; col[i * 3 + 2] = c.b * v;
-    mr[i * 3] = look.m; mr[i * 3 + 1] = look.r; mr[i * 3 + 2] = look.pat;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setAttribute('aMR', new THREE.BufferAttribute(mr, 3));
-  return g;
-}
-
-function statueMaterial(mobile: boolean) {
-  void mobile;
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
+/** Mellow old-gilt carved-wood look: the GLB only has base colour, so gilt-looking texels (warm,
+ * saturated, bright) get a little metalness and gloss; lacquer/robe stays matte. */
+function tuneStatueMaterial(src: THREE.MeshStandardMaterial) {
+  const mat = new THREE.MeshStandardMaterial({ map: src.map, roughness: 0.68, metalness: 0.0, envMapIntensity: 0.55 });
+  mat.color.setScalar(1.6); // TRELLIS de-lights the albedo very dark; lift it back to painted wood
   mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aMR;\nvarying vec3 vMR;\nvarying vec3 vObjP;\nvarying vec3 vObjN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMR = aMR; vObjP = position; vObjN = normal;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vMR;\nvarying vec3 vObjP;\nvarying vec3 vObjN;\nfloat roundel(vec2 q){ vec2 c = fract(q) - 0.5; float r = length(c); return smoothstep(0.06, 0.0, abs(r - 0.28)) * 0.7 + smoothstep(0.1, 0.04, r) * 0.5; }')
-      .replace('#include <color_fragment>', `#include <color_fragment>
+      .replace('#include <common>', '#include <common>\nfloat statueGilt;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
         {
-          // faint embroidered gold roundels (團花) on the robe, projected along the dominant object axis
-          vec3 an = abs(normalize(vObjN));
-          vec2 q = an.z > an.x ? vObjP.xy : vObjP.zy;
-          q.x += mod(floor(q.y * 16.0), 2.0) * 0.5 / 16.0;
-          float pat = roundel(q * 16.0) * vMR.z;
-          diffuseColor.rgb *= 1.0 - clamp(pat, 0.0, 1.0) * 0.0; // pattern disabled: plain robe reads calmer
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.15); // calmer, aged paint
+          vec3 c = diffuseColor.rgb;
+          float warm = clamp((c.r - c.b) / max(c.r, 1e-3), 0.0, 1.0);
+          float yellow = smoothstep(0.35, 0.8, c.g / max(c.r, 1e-3));
+          statueGilt = smoothstep(0.55, 0.85, warm) * yellow * smoothstep(0.04, 0.16, c.r);
         }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vMR.y;')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vMR.x;');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, statueGilt);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(0.0, 0.42, statueGilt);');
   };
-  mat.customProgramCacheKey = () => 'statueV2';
+  mat.customProgramCacheKey = () => 'statueGLB';
   return mat;
 }
 
-/** 冕板 (flat crown board) with bead strings (旒) and a few crown ornaments. */
-function crownBoard() {
-  const parts: THREE.BufferGeometry[] = [];
-  parts.push(new THREE.BoxGeometry(0.3, 0.018, 0.2).rotateX(-0.12).translate(0, 1.385, 0.0));
-  const beads = 7;
-  for (const side of [-1, 1]) for (let i = 0; i < beads; i++) {
-    const x = -0.13 + (i / (beads - 1)) * 0.26;
-    const z = side * 0.1 + (side > 0 ? -0.012 : 0.012);
-    const y0 = 1.385 - side * 0.012;
-    for (let k = 0; k < 4; k++) parts.push(new THREE.SphereGeometry(0.0075, 6, 4).translate(x, y0 - 0.02 - k * 0.022, z));
-    parts.push(new THREE.CylinderGeometry(0.0015, 0.0015, 0.09, 3).translate(x, y0 - 0.045, z));
-  }
-  return mergeGeometries(parts.map(strip))!;
+/** Empty throne shown while the GLB streams in (and kept if it fails): a quiet silhouette. */
+function placeholderThrone(mats: Mats) {
+  const g = new THREE.Group();
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(geo, m); o.receiveShadow = true; g.add(o); };
+  add(box(1.5, 0.5, 0.9, 0, 0.25, 0), mats.wood);                        // seat block
+  add(box(1.5, 1.05, 0.12, 0, 0.98, -0.4), mats.wood);                   // backrest
+  for (const sd of [-1, 1]) add(box(0.09, 0.3, 0.75, sd * 0.7, 0.65, 0), mats.wood); // armrests
+  return g;
+}
+
+function loadStatue(group: THREE.Group, placeholder: THREE.Object3D, fit: { height: number; maxW: number; maxD: number }) {
+  new GLTFLoader().load(STATUE_URL, (gltf) => {
+    const model = gltf.scene;
+    model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.material = tuneStatueMaterial(m.material as THREE.MeshStandardMaterial);
+      m.castShadow = false; m.receiveShadow = true;
+    });
+    // scale to the target height (capped by the niche width/depth), centre in x/z, sit on y = 0
+    const bb = new THREE.Box3().setFromObject(model);
+    const size = bb.getSize(new THREE.Vector3());
+    const s = Math.min(fit.height / size.y, fit.maxW / size.x, fit.maxD / size.z);
+    model.scale.setScalar(s);
+    const c = bb.getCenter(new THREE.Vector3());
+    model.position.set(-c.x * s, -bb.min.y * s, -c.z * s);
+    group.add(model);
+    placeholder.visible = false;
+    group.userData.loaded = true;
+  }, undefined, () => {
+    group.userData.loaded = 'failed'; // keep the empty throne; the hall still reads as a shrine
+  });
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -296,36 +180,15 @@ export function buildShrine(b: Builder, content: THREE.Group, _mats: Mats, hY: n
       b.add('gilt', new THREE.TorusGeometry(0.06, 0.012, 6, 14).rotateX(Math.PI / 2).translate(sd * 1.1, sy + 1.05, zf - 0.22), false); // tie-back
     }
   }
-  // ---- throne + statue ----
-  const stz = back + 0.62;
-  const scale = 1.3;
-  b.add('wood', box(0.9 * scale, 0.42 * scale, 0.6 * scale, 0, sy + 0.21 * scale, stz - 0.02), false);   // seat block
-  {
-    const s = new THREE.Shape();
-    const w = 0.5 * scale, h0 = 0.4 * scale, h1 = 1.32 * scale;
-    s.moveTo(-w, h0); s.lineTo(w, h0); s.lineTo(w, h1 - 0.12); s.quadraticCurveTo(w, h1, w - 0.15, h1 + 0.04);
-    s.quadraticCurveTo(0, h1 + 0.16, -w + 0.15, h1 + 0.04); s.quadraticCurveTo(-w, h1, -w, h1 - 0.12); s.closePath();
-    const g = new THREE.ExtrudeGeometry(s, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1, curveSegments: 8 });
-    g.translate(0, sy, stz - 0.3 * scale - 0.04);
-    b.add('wood', g, false);
-    for (const sd of [-1, 1]) b.add('gilt', box(0.07, 0.24, 0.5 * scale, sd * 0.47 * scale, sy + 0.55 * scale, stz), false); // armrests
-  }
-  const statueGeo = buildStatueGeometry(mobile);
-  statueGeo.scale(scale, scale, scale);
-  statueGeo.translate(0, sy, stz);
-  const statue = new THREE.Mesh(statueGeo, statueMaterial(mobile));
-  statue.castShadow = false; statue.receiveShadow = true;
+  // ---- statue (GLB with its own carved throne) — centred in the cabinet ----
+  const stz = zc + 0.02;
+  const statue = new THREE.Group();
+  statue.position.set(0, sy, stz);
+  const placeholder = placeholderThrone(_mats);
+  statue.add(placeholder);
   content.add(statue);
-  {
-    const cb = crownBoard();
-    cb.scale(scale, scale, scale).translate(0, sy, stz);
-    b.add('gilt', cb, false);
-  }
-  // halo-like carved backplate (背光) behind the head, very low relief and dim
-  {
-    const ring = new THREE.TorusGeometry(0.26, 0.02, 6, 32).translate(0, sy + 1.2 * scale, stz - 0.28 * scale - 0.06);
-    b.add('gilt', ring, false);
-  }
+  void mobile;
+  loadStatue(statue, placeholder, { height: 1.9, maxW: 1.84, maxD: 1.22 });
 
   // ---- 頂桌 (upper altar table) ----
   const tz1 = zf + 0.5, tH1 = 1.08, tW1 = 3.1;
@@ -431,10 +294,10 @@ export function buildShrine(b: Builder, content: THREE.Group, _mats: Mats, hY: n
 
   // ---- lights: soft key from the niche lip + contour light behind the figure ----
   const key = new THREE.SpotLight('#ffd3a0', 0, 6, 0.5, 0.9, 1.4);
-  key.position.set(0, sy + 2.25, zf + 0.9);
-  key.target.position.set(0, sy + 1.45, stz);
+  key.position.set(0, sy + 2.4, zf + 0.75);
+  key.target.position.set(0, sy + 1.05, stz);
   const rim = new THREE.PointLight('#ffb070', 0, 1.4, 2);
-  rim.position.set(0.15, sy + 2.05, stz - 0.12);
+  rim.position.set(0.15, sy + 2.15, stz - 0.45);
   content.add(key, key.target, rim);
 
   const bounds = [
