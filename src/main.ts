@@ -100,7 +100,7 @@ async function boot() {
   const hills = createHills();
   scene.add(hills.group);
   const lights = createLights(scene, mobile);
-  const smoke = createSmoke(temple.burnerTop, mobile ? 40 : 90);
+  const smoke = createSmoke(temple.smokeOrigins, mobile ? 70 : 160);
   scene.add(smoke.points);
 
   const post = createPost(renderer, mobile);
@@ -241,7 +241,7 @@ async function boot() {
   // ---------------- state ----------------
   let introT = skipIntro ? INTRO_END : INTRO_DRAW, prog = 0;
   let snapNext = true;
-  const override: { intro: number | null; p: number | null } = { intro: null, p: null };
+  const override: { intro: number | null; p: number | null; cam: number[] | null } = { intro: null, p: null, cam: null };
   const mood: Mood = cloneMood(MOODS.paper);
   const moodList = [MOODS.paper, MOODS.dusk, MOODS.bluehour, MOODS.night];
   const curPos = new THREE.Vector3(), curTarget = new THREE.Vector3();
@@ -251,8 +251,10 @@ async function boot() {
   const up = new THREE.Vector3(0, 1, 0);
   let aperture = 0, focus = 30;
   let readyAt = -1;
-  const lanternM = new THREE.Matrix4(), mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), mC = new THREE.Matrix4();
+  const mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), mC = new THREE.Matrix4();
   const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+  const mS = new THREE.Matrix4(), eul = new THREE.Euler();
+  const lanternMats = temple.lanterns.base.map(() => new THREE.Matrix4());
   const sunDir = new THREE.Vector3();
   let frame = 0, lastShadowSig = '', lastBellCh = -1, lastBellAt = 0, lastChapter = -1;
 
@@ -261,8 +263,14 @@ async function boot() {
   (window as unknown as { __sceneDebug: unknown }).__sceneDebug = {
     setIntroTime(t: number) { override.intro = t; override.p = 0; snapNext = true; },
     setProgress(p: number) { override.intro = INTRO_END; override.p = p; snapNext = true; },
-    clear() { override.intro = override.p = null; snapNext = true; },
+    clear() { override.intro = override.p = null; override.cam = null; snapNext = true; },
+    cam(px: number, py: number, pz: number, tx: number, ty: number, tz: number, fov = 40, prog = -1) { override.intro = INTRO_END; if (prog >= 0) override.p = prog; override.cam = [px, py, pz, tx, ty, tz, fov]; snapNext = true; },
     chapter(i: number) { override.intro = override.p = null; window.scrollTo(0, center(i)); snapNext = true; },
+    meshes: () => {
+      const out: [string, number][] = [];
+      scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry) { const g = m.geometry; const n = (g.index ? g.index.count : g.attributes.position.count) / 3 * ((m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1); out.push([`${m.name || m.type}:${(Array.isArray(m.material) ? 'multi' : m.material.type)}`, Math.round(n)]); } });
+      return out.sort((a, b) => b[1] - a[1]).slice(0, 25);
+    },
     info: () => ({ introT, prog, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr }),
   };
 
@@ -296,17 +304,18 @@ async function boot() {
     // lanterns pop in along their rows, then sway gently
     const L = temple.lanterns;
     const wind = reduced ? 0.25 : 1;
+    const lm = lanternMats;
     L.base.forEach((b, i) => {
       const pop = easeOutBack((t - 4.6 - b.order * 0.22) / 0.55);
-      if (pop <= 0.001) { L.body.setMatrixAt(i, zeroM); L.cap.setMatrixAt(i, zeroM); return; }
+      if (pop <= 0.001) { lm[i].copy(zeroM); return; }
       const ax = Math.sin(time * 0.7 + b.phase) * 0.03 * wind, az = Math.cos(time * 0.55 + b.phase * 1.3) * 0.026 * wind;
       mA.makeTranslation(b.x, b.y + 1.12, b.z);
-      mB.makeRotationFromEuler(new THREE.Euler(ax, 0, az));
-      mC.makeTranslation(0, -1.12, 0).multiply(new THREE.Matrix4().makeScale(pop, pop, pop));
-      lanternM.copy(mA).multiply(mB).multiply(mC);
-      L.body.setMatrixAt(i, lanternM); L.cap.setMatrixAt(i, lanternM);
+      mB.makeRotationFromEuler(eul.set(ax, b.phase, az));
+      mC.makeTranslation(0, -1.12, 0).multiply(mS.makeScale(pop, pop, pop));
+      lm[i].copy(mA).multiply(mB).multiply(mC);
     });
-    L.body.instanceMatrix.needsUpdate = true; L.cap.instanceMatrix.needsUpdate = true;
+    for (const { mesh, ids } of L.meshes) ids.forEach((id, slot) => mesh.setMatrixAt(slot, lm[id]));
+    for (const { mesh } of L.meshes) mesh.instanceMatrix.needsUpdate = true;
     smoke.uniforms.uAmount.value = smooth(t, 5.0, 6.6);
   }
 
@@ -376,8 +385,11 @@ async function boot() {
     lights.interior.intensity = mood.interior * interiorOn * candle;
     lights.hallFill.intensity = mood.interior * 0.32 * interiorOn;
     mats.door.emissiveIntensity = mood.doorGlow * interiorOn;
-    mats.niche.emissiveIntensity = 0.42 * interiorOn * candle;
+    mats.niche.emissiveIntensity = 0.16 * interiorOn * candle;
     if (lights.burner) lights.burner.intensity = 2.2 * lanternOn * candle;
+    temple.shrine.key.intensity = mood.interior * 2.2 * interiorOn * candle;
+    temple.shrine.rim.intensity = mood.interior * 0.12 * interiorOn * candle;
+    temple.shrine.statue.visible = tFold > 3.0;
     mats.candle.emissiveIntensity = 2.2 * interiorOn * candle;
     smoke.uniforms.uColor.value.copy(mood.smoke);
     scene.environmentIntensity = mood.env * realW;
@@ -405,6 +417,7 @@ async function boot() {
     }
     if (tFold < INTRO_END - 1e-3) getIntroCamera(tFold, aspect, tour, goal, up);
     else { goal.pos.copy(tour.pos); goal.target.copy(tour.target); goal.fov = tour.fov; goal.aperture = tour.aperture; goal.focus = tour.focus; up.set(0, 1, 0); }
+    if (override.cam) { const c = override.cam; goal.pos.set(c[0], c[1], c[2]); goal.target.set(c[3], c[4], c[5]); goal.fov = c[6]; goal.aperture = 0.2; goal.focus = goal.pos.distanceTo(goal.target); }
     const portrait = clamp(1 + (1.25 - aspect) * 0.38 * (1 - (tour.wide ?? 0) * 0.6), 1, 1.5);
     const fovGoal = Math.min(goal.fov * portrait, 75);
     if (mode === 'scroll') {

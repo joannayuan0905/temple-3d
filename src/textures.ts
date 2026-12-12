@@ -157,32 +157,17 @@ export function latticeDoor(size = 512): TexSet {
     ex.fillStyle = '#000'; ex.fillRect(x, y, w, hh);
     hx.fillStyle = '#ffffff'; hx.fillRect(x, y, w, hh);
   };
-  const n = 7, m = 12, bw = 9 * s;
+  // 方格 lattice with an inner rectangular carved frame (身堵), no ornaments that read as faces
+  const n = 6, m = 14, bw = 7 * s;
   for (let i = 0; i <= n; i++) bar(lx0 + (i / n) * (lx1 - lx0) - bw / 2, ly0, bw, ly1 - ly0);
   for (let j = 0; j <= m; j++) bar(lx0, ly0 + (j / m) * (ly1 - ly0) - bw / 2, lx1 - lx0, bw);
-  // small 柺子 hooks inside every other cell
-  const cw = (lx1 - lx0) / n, ch = (ly1 - ly0) / m;
-  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
-    if ((i + j) % 2) continue;
-    const x = lx0 + i * cw, y = ly0 + j * ch;
-    bar(x + cw * 0.25, y + ch * 0.5 - bw * 0.35, cw * 0.5, bw * 0.7);
-  }
-  // central carved medallion ring (open, so the paper glow still reads through)
   const cx = W / 2, cy = (ly0 + ly1) / 2;
-  const rx = 52 * s, ry = 66 * s;
-  ctx.strokeStyle = '#3a271b'; ex.strokeStyle = '#000'; hx.strokeStyle = '#f0f0f0';
-  ctx.lineWidth = ex.lineWidth = hx.lineWidth = 12 * s;
-  for (const g of [ctx, ex, hx]) { g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.stroke(); }
-  ctx.fillStyle = '#3a271b'; ex.fillStyle = '#000'; hx.fillStyle = '#e8e8e8';
-  for (const g of [ctx, ex, hx]) { g.beginPath(); g.arc(cx, cy, 16 * s, 0, Math.PI * 2); g.fill(); }
-  // carved flower in the medallion (simple petals, low relief)
-  for (let p = 0; p < 8; p++) {
-    const a = p / 8 * Math.PI * 2;
-    const px = cx + Math.cos(a) * 30 * s, py = cy + Math.sin(a) * 38 * s;
-    for (const [g, col] of [[hx, '#f4f4f4'], [ctx, '#3a271b'], [ex, '#000']] as const) {
-      g.fillStyle = col; g.beginPath(); g.ellipse(px, py, 11 * s, 4.5 * s, a, 0, Math.PI * 2); g.fill();
-    }
-  }
+  const fw = (lx1 - lx0) * 0.56, fh = (ly1 - ly0) * 0.34;
+  ctx.strokeStyle = '#3a271b'; ex.strokeStyle = '#000'; hx.strokeStyle = '#f4f4f4';
+  ctx.lineWidth = ex.lineWidth = hx.lineWidth = 11 * s;
+  for (const g of [ctx, ex, hx]) { g.beginPath(); g.roundRect(cx - fw / 2, cy - fh / 2, fw, fh, 14 * s); g.stroke(); }
+  ctx.lineWidth = ex.lineWidth = hx.lineWidth = 5 * s;
+  for (const g of [ctx, ex, hx]) { g.beginPath(); g.roundRect(cx - fw / 2 + 16 * s, cy - fh / 2 + 16 * s, fw - 32 * s, fh - 32 * s, 8 * s); g.stroke(); }
   // lower solid panel (裙板) with carved recess frames
   ctx.fillStyle = '#2f1f15'; ctx.fillRect(fr, ly1 + 24 * s, W - fr * 2, H - ly1 - 24 * s - fr);
   hx.fillStyle = '#909090'; hx.fillRect(fr, ly1 + 24 * s, W - fr * 2, H - ly1 - 24 * s - fr);
@@ -211,22 +196,22 @@ export function latticeDoor(size = 512): TexSet {
 export function bronze(size = 512): TexSet {
   const { c, ctx } = canvas(size, size);
   const { c: h, ctx: hx } = canvas(size, size);
-  ctx.fillStyle = '#6e5639'; ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = '#4e3f2c'; ctx.fillRect(0, 0, size, size);
   hx.fillStyle = '#808080'; hx.fillRect(0, 0, size, size);
-  blotch(ctx, size, size, 10, 0.4, '#3a2a19', '#94744a');
-  blotch(ctx, size, size, 36, 0.2, '#2e2116', '#87693f');
+  blotch(ctx, size, size, 10, 0.45, '#261c12', '#7a6040');
+  blotch(ctx, size, size, 36, 0.22, '#1e160e', '#6e5636');
   // verdigris (銅綠) blooms
   for (let i = 0; i < 90; i++) {
     const x = rand() * size, y = rand() * size, r = 6 + rand() * 34;
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    const a = 0.12 + rand() * 0.28;
-    g.addColorStop(0, `rgba(84,118,98,${a})`); g.addColorStop(0.6, `rgba(70,100,84,${a * 0.5})`); g.addColorStop(1, 'rgba(70,100,84,0)');
+    const a = 0.2 + rand() * 0.4;
+    g.addColorStop(0, `rgba(78,112,92,${a})`); g.addColorStop(0.6, `rgba(70,100,84,${a * 0.5})`); g.addColorStop(1, 'rgba(70,100,84,0)');
     ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  for (let i = 0; i < 1400; i++) {
-    const x = rand() * size, y = rand() * size, r = 0.6 + rand() * 1.8;
-    hx.fillStyle = 'rgba(0,0,0,0.5)'; hx.beginPath(); hx.arc(x, y, r, 0, Math.PI * 2); hx.fill();
-    ctx.fillStyle = 'rgba(30,22,14,0.25)'; ctx.beginPath(); ctx.arc(x, y, r * 0.8, 0, Math.PI * 2); ctx.fill();
+  for (let i = 0; i < 500; i++) {
+    const x = rand() * size, y = rand() * size, r = 0.4 + rand() * 0.9;
+    hx.fillStyle = 'rgba(0,0,0,0.35)'; hx.beginPath(); hx.arc(x, y, r, 0, Math.PI * 2); hx.fill();
+    ctx.fillStyle = 'rgba(40,30,20,0.12)'; ctx.beginPath(); ctx.arc(x, y, r * 0.8, 0, Math.PI * 2); ctx.fill();
   }
   blotch(hx, size, size, 24, 0.25);
   speckle(ctx, size, size, 12);
@@ -312,7 +297,7 @@ export function giltCarving(size = 512): TexSet {
   const hd = hb.getContext('2d')!.getImageData(0, 0, size, size).data;
   const img = ctx.createImageData(size, size);
   const d = img.data;
-  const lo = [62, 26, 16], hi = [176, 136, 74];
+  const lo = [70, 40, 22], hi = [158, 122, 66];
   for (let i = 0; i < size * size; i++) {
     const v = hd[i * 4] / 255;
     const t = Math.min(1, Math.max(0, (v - 0.12) / 0.45));
@@ -320,11 +305,11 @@ export function giltCarving(size = 512): TexSet {
     d[i * 4 + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
-  blotch(ctx, size, size, 12, 0.18, '#2a1a0e', '#c9a463');
+  blotch(ctx, size, size, 12, 0.22, '#2a1a0e', '#8a6a3a');
   speckle(ctx, size, size, 14);
   return {
     map: canvasTex(c, true),
-    normal: canvasTex(heightToNormal(hb, 4.0), false),
+    normal: canvasTex(heightToNormal(hb, 3.0), false),
     rough: canvasTex(deriveGray(c, -1.2, 0.0), false),
   };
 }
@@ -418,7 +403,7 @@ export function tableSkirt(text = '合境平安', W = 1024, H = 384): TexSet {
 export function beamPainting(W = 2048, H = 256): TexSet {
   const { c, ctx } = canvas(W, H);
   const { c: h, ctx: hx } = canvas(W, H);
-  const indigo = '#2f4256', ochre = '#8a4a2c', gold = '#a88a52', green = '#4f6a58', cream = '#cfc2a2', ink = '#2a2420';
+  const indigo = '#2b3a4a', ochre = '#7a4328', gold = '#94784a', green = '#465e4f', cream = '#a99c80', ink = '#2a2420';
   ctx.fillStyle = indigo; ctx.fillRect(0, 0, W, H);
   hx.fillStyle = '#808080'; hx.fillRect(0, 0, W, H);
   // outer gold fillets
@@ -600,7 +585,7 @@ export function earth(size = 512): TexSet {
 export function shrineSilk(W = 512, H = 640): TexSet {
   const { c, ctx } = canvas(W, H);
   const { c: h, ctx: hx } = canvas(W, H);
-  ctx.fillStyle = '#4a1610'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#3e130e'; ctx.fillRect(0, 0, W, H);
   hx.fillStyle = '#808080'; hx.fillRect(0, 0, W, H);
   for (let x = 0; x < W; x++) {
     const f = Math.sin(x / W * Math.PI * 9) * 0.5 + Math.sin(x / W * Math.PI * 23 + 1) * 0.2;
@@ -608,7 +593,7 @@ export function shrineSilk(W = 512, H = 640): TexSet {
     const v = 128 + f * 90; hx.fillStyle = `rgb(${v},${v},${v})`; hx.fillRect(x, 0, 1, H);
   }
   // gold diaper (卍-free lozenges, restrained)
-  ctx.strokeStyle = 'rgba(190,150,90,0.22)'; ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(190,150,90,0.09)'; ctx.lineWidth = 1.2;
   for (let y = 0; y < H; y += 40) for (let x = (y / 40) % 2 ? 20 : 0; x < W; x += 40) {
     ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.lineTo(x + 9, y); ctx.lineTo(x, y + 9); ctx.lineTo(x - 9, y); ctx.closePath(); ctx.stroke();
   }

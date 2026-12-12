@@ -1,9 +1,12 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { L } from '../layout';
 import type { Mats } from '../materials';
 import { Builder, box, cyl, roofGeo, worldUV, type RoofOpts } from './geo';
-import { rand } from '../textures';
+import { octPlinth, bracketSet, dragonColumn, coupletBoard, paintedBeam } from './craft';
+import { buildLanterns, type Lanterns } from './lanterns';
+import { buildBurner } from './burner';
+import { buildShrine, type Shrine } from './shrine';
+export type { Lanterns };
 
 export interface FoldGroup {
   name: string;
@@ -32,14 +35,9 @@ export interface Temple {
   hallDoors: THREE.Group[]; // [left, right] pivots
   lanterns: Lanterns;
   burnerTop: THREE.Vector3;
+  smokeOrigins: THREE.Vector3[];
   incenseTips: THREE.Mesh;
-}
-
-export interface Lanterns {
-  body: THREE.InstancedMesh;
-  cap: THREE.InstancedMesh;
-  base: { x: number; y: number; z: number; phase: number; order: number }[];
-  dummy: THREE.Object3D;
+  shrine: Shrine;
 }
 
 type MatKey = keyof Mats;
@@ -56,13 +54,29 @@ function steps(b: Builder, x0: number, x1: number, zTop: number, zBottom: number
   }
 }
 
-function column(b: Builder, x: number, y: number, z: number, h: number, r = 0.21) {
-  b.add('plinth', cyl(r * 1.55, r * 1.7, 0.32, x, y, z, 8));
-  b.add('vermilion', cyl(r, r * 1.06, h - 0.32, x, y + 0.32, z, 16), false);
-  // bracket set (斗栱) — three stepped blocks
-  b.add('wood', box(r * 2.6, 0.18, r * 2.6, x, y + h + 0.09, z));
-  b.add('wood', box(r * 3.6, 0.16, r * 1.8, x, y + h + 0.26, z));
-  b.add('wood', box(r * 1.8, 0.16, r * 3.6, x, y + h + 0.26, z));
+let MOBILE = false;
+interface ColOpts { dragon?: 1 | -1; couplet?: 'coupletA' | 'coupletB' }
+
+/** Column: octagonal granite 柱珠 → lacquered cypress shaft (or carved granite dragon column) → layered 斗拱. */
+function column(b: Builder, x: number, y: number, z: number, h: number, r = 0.21, o: ColOpts = {}) {
+  const pl = octPlinth(r, x, y, z);
+  b.add('plinth', pl.geo);
+  const y1 = y + pl.height, sh = h - pl.height;
+  if (o.dragon) { const d = dragonColumn(r * 1.05, sh, x, y1, z, o.dragon, MOBILE); b.add('graniteCol', d.shaft, false); b.add('granite', d.carving, false); }
+  else b.add('vermilion', cyl(r, r * 1.04, sh, x, y1, z, 20), false);
+  if (o.couplet) b.add(o.couplet, coupletBoard(r, sh * 0.6, x, y1 + sh * 0.22, z), false);
+  b.add('wood', bracketSet(r, x, y + h, z, r / 0.21, 1).geo, false);
+}
+
+/** 額枋 between consecutive columns, each bay carrying its own aged mineral painting. */
+function paintedBays(b: Builder, stops: number[], y: number, fixed: number, axis: 'x' | 'z', h = 0.3, d = 0.2, inset = 0.2) {
+  const sorted = [...stops].sort((a, c) => a - c);
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const a = sorted[i] + inset, c = sorted[i + 1] - inset;
+    if (c - a < 0.3) continue;
+    const mid = (a + c) / 2;
+    b.add('paintedBeam', axis === 'x' ? paintedBeam(c - a, h, d, mid, y, fixed, 'x') : paintedBeam(c - a, h, d, fixed, y, mid, 'z'), false);
+  }
 }
 
 function addRoof(b: Builder, o: RoofOpts, m: THREE.Matrix4, gable = false, gableHalf = 0) {
@@ -99,6 +113,7 @@ function addRoof(b: Builder, o: RoofOpts, m: THREE.Matrix4, gable = false, gable
 const M4 = (x: number, y: number, z: number, rotY = 0) => new THREE.Matrix4().makeRotationY(rotY).setPosition(x, y, z);
 
 export function buildTemple(mats: Mats, mobile: boolean): Temple {
+  MOBILE = mobile;
   const root = new THREE.Group();
   root.name = 'temple';
   const folds: FoldGroup[] = [];
@@ -160,7 +175,9 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
       for (let z = C.z1 - 1.6; z > C.z0 + 1; z -= 2.1) b.add('door', box(0.05, 0.9, 1.1, s * (C.outer - 0.31), y0 + 2.0, z, false).applyMatrix4(new THREE.Matrix4()), false);
       // beams
       b.add('wood', box(0.28, 0.32, len, s * C.inner, y0 + colH + 0.52, zc));
-      b.add('vermilion', box(0.2, 0.14, len, s * C.inner, y0 + colH + 0.2, zc), false);
+      const zs: number[] = [];
+      for (let z = C.z1 - 0.6; z >= C.z0 + 0.2; z -= C.colStep) zs.push(z);
+      paintedBays(b, zs, y0 + colH - 0.2, s * C.inner, 'z', 0.3, 0.18, 0.18);
       for (let z = C.z1 - 0.6; z >= C.z0 + 0.2; z -= C.colStep) b.add('wood', box(C.outer - C.inner, 0.24, 0.2, s * (C.inner + C.outer) / 2, y0 + colH + 0.45, z));
       // rear compound wall continuing to the hall
       b.add('masonry', box(0.4, 2.7, 9.6, s * (C.outer - 0.2), 1.35, -10.6));
@@ -181,7 +198,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     const colX = [-7.6, -5.4, -2.1, 2.1, 5.4, 7.6];
     for (const x of colX) {
       const h = Math.abs(x) < 3 ? 4.2 : 3.6;
-      column(b, x, gY, G.frontCols, h);
+      column(b, x, gY, G.frontCols, h, 0.21, Math.abs(x) < 3 ? { dragon: x < 0 ? 1 : -1 } : {});
       column(b, x, gY, G.backCols, h);
     }
     // front wall with three openings
@@ -209,7 +226,8 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     // beams
     for (const z of [G.frontCols, G.backCols]) {
       b.add('wood', box(16.2, 0.34, 0.3, 0, gY + 3.6 + 0.62, z));
-      b.add('vermilion', box(4.6, 0.3, 0.26, 0, gY + 4.2 + 0.55, z));
+      paintedBays(b, [-2.1, 2.1], gY + 4.2 - 0.22, z, 'x', 0.32, 0.22);
+      for (const sx of [-1, 1]) paintedBays(b, [sx * 2.1, sx * 5.4, sx * 7.6], gY + 3.6 - 0.2, z, 'x', 0.28, 0.2);
     }
     for (const x of colX) b.add('wood', box(0.24, 0.3, G.z1 - G.z0, x, gY + 4.1, (G.z0 + G.z1) / 2));
     // plaque
@@ -230,13 +248,15 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
 
   // ---------- main hall (正殿) ----------
   const hY = TR.h;
+  let shrine!: Shrine;
   const hallContent = fold('hall', [0, hY, H.back], 'x', Math.PI / 2, 1.7, 2.6, (b, content) => {
     const colH = 4.0;
-    for (const x of H.cols) column(b, x, hY, H.verandah, colH, 0.23);
+    for (const x of H.cols) column(b, x, hY, H.verandah, colH, 0.23,
+      Math.abs(x) < 2 ? { dragon: x < 0 ? 1 : -1 } : Math.abs(x) < 5 ? { couplet: x > 0 ? 'coupletA' : 'coupletB' } : {});
     // wall columns at the front wall line
     for (const x of H.cols) b.add('vermilion', cyl(0.22, 0.23, 4.6, x, hY, H.front, 14), false);
     // interior columns
-    for (const x of [-4.2, 4.2]) for (const z of [-9.8, -12.2]) column(b, x, hY, z, 5.4, 0.22);
+    for (const x of [-4.2, 4.2]) for (const z of [-9.8, -12.2]) column(b, x, hY, z, 5.4, 0.22, z > -10 ? { couplet: x > 0 ? 'coupletA' : 'coupletB' } : {});
     const wt = 0.36;
     // side + back masonry walls up to the upper eave band
     for (const s of [-1, 1]) b.add('masonry', box(wt, 6.1, H.front - H.back, s * (H.x1 - wt / 2), hY + 3.05, (H.front + H.back) / 2));
@@ -263,7 +283,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     b.add('woodLight', box(2.6, 0.16, 0.36, 0, hY + 3.45, H.front));
     // verandah beams
     b.add('wood', box(15.4, 0.36, 0.3, 0, hY + colH + 0.62, H.verandah));
-    b.add('vermilion', box(15.0, 0.16, 0.26, 0, hY + colH + 0.24, H.verandah));
+    paintedBays(b, H.cols, hY + colH - 0.22, H.verandah, 'x', 0.34, 0.24);
     for (const x of H.cols) b.add('wood', box(0.24, 0.3, H.front - H.verandah, x, hY + colH + 0.5, (H.front + H.verandah) / 2));
     // verandah ceiling
     b.add('roofUnder', box(15.4, 0.08, 1.6, 0, hY + 4.95, (H.front + H.verandah) / 2), false);
@@ -275,37 +295,8 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     b.add('interiorFloor', box(H.x1 - H.x0 - 0.6, 0.04, H.front - H.back - 0.4, 0, hY + 0.02, (H.front + H.back) / 2), false);
     b.add('wood', box(H.x1 - H.x0, 0.12, H.front - H.back, 0, hY + 6.1, (H.front + H.back) / 2), false);
     for (let z = -8.4; z > H.back; z -= 1.4) b.add('wood', box(H.x1 - H.x0 - 0.6, 0.28, 0.22, 0, hY + 5.9, z), false);
-    // shrine (神龕): recessed cabinet with warm cloth, altar & offering tables
-    const sz = H.back + 0.6;
-    b.add('wood', box(4.4, 3.6, 1.0, 0, hY + 1.8 + 0.4, sz));
-    b.add('woodLight', box(3.2, 2.2, 0.06, 0, hY + 2.3, sz + 0.52), false);
-    { const ng = new THREE.PlaneGeometry(1.6, 2.0); ng.translate(0, hY + 2.3, sz + 0.57); b.add('niche', ng, false); }
-    b.add('gilt', box(3.5, 0.1, 0.1, 0, hY + 1.15, sz + 0.55), false);
-    for (const s2 of [-1, 1]) b.add('gilt', box(0.1, 2.3, 0.1, s2 * 1.7, hY + 2.3, sz + 0.55), false);
-    b.add('gilt', box(4.6, 0.22, 1.2, 0, hY + 4.1, sz + 0.05));
-    b.add('gilt', box(4.0, 0.12, 0.08, 0, hY + 3.55, sz + 0.53), false);
-    b.add('wood', box(3.6, 0.9, 1.0, 0, hY + 0.45, sz + 1.3));
-    b.add('woodLight', box(3.9, 0.08, 1.15, 0, hY + 0.94, sz + 1.3));
-    b.add('wood', box(3.0, 0.82, 0.9, 0, hY + 0.41, sz + 2.3));
-    b.add('woodLight', box(3.3, 0.08, 1.05, 0, hY + 0.86, sz + 2.3));
-    b.add('cloth', box(3.1, 0.6, 0.02, 0, hY + 0.5, sz + 2.84), false);
-    // small bronze censer on the offering table
-    b.add('bronze', cyl(0.24, 0.18, 0.26, 0, hY + 0.9, sz + 2.3, 16));
-    // candles + flames
-    for (const s of [-1, 1]) {
-      b.add('gilt', cyl(0.08, 0.12, 0.3, s * 1.1, hY + 0.9, sz + 2.3, 10));
-      b.add('cloth', cyl(0.05, 0.05, 0.5, s * 1.1, hY + 1.2, sz + 2.3, 10), false);
-      b.add('candle', new THREE.ConeGeometry(0.035, 0.13, 8).translate(s * 1.1, hY + 1.78, sz + 2.3), false);
-      b.add('gilt', cyl(0.06, 0.1, 0.3, s * 1.6, hY + 0.94, sz + 1.3, 10));
-      b.add('cloth', cyl(0.04, 0.04, 0.38, s * 1.6, hY + 1.24, sz + 1.3, 10), false);
-      b.add('candle', new THREE.ConeGeometry(0.03, 0.11, 8).translate(s * 1.6, hY + 1.68, sz + 1.3), false);
-    }
-    // kneeling cushions
-    for (const s of [-1, 1]) b.add('cloth', cyl(0.32, 0.34, 0.16, s * 0.9, hY, -9.9, 18), false);
-    // inner plaque above shrine
-    const ip = new THREE.PlaneGeometry(2.2, 0.7);
-    ip.translate(0, hY + 4.75, sz + 0.66);
-    b.add('plaqueHall', ip, false);
+    // 神龕・神像・供桌 (see shrine.ts) — merged into this fold so it rises with the hall
+    shrine = buildShrine(b, content, mats, hY, MOBILE);
     // front skirt roof (lower eave of the double-eave hall) + back skirt
     addRoof(b, { half: 7.6, oh: 0.6, d: 2.6, ridgeY: 5.75, eaveY: 4.75, lift: 0.4, sides: 1, ridgeTail: false }, M4(0, hY, H.front), false);
     addRoof(b, { half: 7.6, oh: 0.6, d: 1.6, ridgeY: 5.75, eaveY: 5.05, lift: 0.3, sides: 1, ridgeTail: false }, M4(0, hY, H.back, Math.PI), false);
@@ -350,60 +341,15 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
 
   // ---------- 天公爐 ----------
   const bx = L.burner.x, bz = L.burner.z;
-  let burnerTop = new THREE.Vector3(bx, 2.4, bz);
-  let incenseTips!: THREE.Mesh;
+  let burner!: ReturnType<typeof buildBurner>;
   fold('burner', [bx, 0, bz - 0.9], 'x', -Math.PI / 2, 2.1, 2.7, (b, content) => {
-    // stone plinth, two tiers
-    b.add('plinth', box(1.8, 0.35, 1.8, bx, 0.175, bz));
-    b.add('plinth', box(1.45, 0.3, 1.45, bx, 0.5, bz));
-    const y0 = 0.65;
-    // three legs
-    for (let i = 0; i < 3; i++) {
-      const a = i / 3 * Math.PI * 2 + Math.PI / 2;
-      b.add('bronze', cyl(0.07, 0.11, 0.55, bx + Math.cos(a) * 0.42, y0, bz + Math.sin(a) * 0.42, 10));
-    }
-    // body bowl (lathe)
-    const prof = [
-      [0.0, 0.0], [0.38, 0.02], [0.56, 0.12], [0.64, 0.3], [0.66, 0.5], [0.62, 0.62], [0.7, 0.66], [0.72, 0.72], [0.6, 0.72],
-    ].map(([r, y]) => new THREE.Vector2(r, y));
-    const bowl = new THREE.LatheGeometry(prof, 28);
-    bowl.translate(bx, y0 + 0.45, bz);
-    b.add('bronze', bowl, false);
-    // upright handles
-    for (const s of [-1, 1]) {
-      const t = new THREE.TorusGeometry(0.16, 0.035, 8, 16, Math.PI);
-      t.translate(bx + s * 0.6, y0 + 1.17, bz);
-      b.add('bronze', t, false);
-    }
-    // lid — tiered pavilion top (restrained)
-    const lid = new THREE.LatheGeometry([
-      [0.0, 0.0], [0.5, 0.0], [0.5, 0.05], [0.3, 0.2], [0.26, 0.42], [0.36, 0.48], [0.18, 0.62], [0.09, 0.78], [0.12, 0.84], [0.0, 0.95],
-    ].map(([r, y]) => new THREE.Vector2(r, y)), 24);
-    lid.translate(bx, y0 + 1.26, bz);
-    b.add('bronze', lid, false);
-    burnerTop = new THREE.Vector3(bx, y0 + 1.35, bz);
-    // incense sticks + ember tips
-    const sticks: THREE.BufferGeometry[] = [];
-    const tips: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 9; i++) {
-      const a = rand() * Math.PI * 2, r = 0.15 + rand() * 0.22;
-      const x = bx + Math.cos(a) * r, z = bz + Math.sin(a) * r;
-      const h = 0.38 + rand() * 0.18;
-      const g = new THREE.CylinderGeometry(0.006, 0.006, h, 4);
-      g.rotateZ((rand() - 0.5) * 0.25);
-      g.translate(x, y0 + 1.17 + h / 2 - 0.05, z);
-      sticks.push(g);
-      tips.push(new THREE.SphereGeometry(0.012, 6, 4).translate(x, y0 + 1.17 + h - 0.06, z));
-    }
-    b.add('cloth', mergeGeometries(sticks.map(g => g.toNonIndexed()))!, false);
-    incenseTips = new THREE.Mesh(mergeGeometries(tips)!, new THREE.MeshBasicMaterial({ color: '#ff8a4a' }));
-    content.add(incenseTips);
+    burner = buildBurner(b, content, mats, bx, bz, MOBILE);
   });
 
   // ---------- lanterns ----------
   const lanterns = buildLanterns(mats, root, mobile);
 
-  return { root, folds, hallDoors, lanterns, burnerTop, incenseTips };
+  return { root, folds, hallDoors, lanterns, burnerTop: burner.top, smokeOrigins: burner.smokeOrigins, incenseTips: burner.tips, shrine };
 }
 
 function addRoofGableOnly(b: Builder, x: number, y: number, zc: number, ridgeY: number, eaveY: number, d: number) {
@@ -419,41 +365,3 @@ function addRoofGableOnly(b: Builder, x: number, y: number, zc: number, ridgeY: 
   b.add('masonry', worldUV(g));
 }
 
-function buildLanterns(mats: Mats, root: THREE.Group, mobile: boolean): Lanterns {
-  const base: Lanterns['base'] = [];
-  let order = 0;
-  const C = L.corridor;
-  for (const s of [-1, 1]) {
-    let k = 0;
-    for (let z = C.z1 - 1.2; z >= C.z0 + 0.5; z -= 1.5) {
-      base.push({ x: s * (C.inner - 0.55), y: 2.55, z, phase: rand() * 6.28, order: order + k * 0.9 });
-      k++;
-    }
-  }
-  order += 1;
-  for (const x of [-6.5, -4.3, -1.05, 1.05, 4.3, 6.5]) base.push({ x, y: Math.abs(x) < 2 ? 3.95 : 3.45, z: L.gate.z1 + 0.15, phase: rand() * 6.28, order: 0.2 + Math.abs(x) * 0.15 });
-  for (const x of [-5.6, -2.8, 0, 2.8, 5.6]) base.push({ x, y: L.terrace.h + 3.55, z: L.hall.verandah + 0.55, phase: rand() * 6.28, order: 4 + Math.abs(x) * 0.2 });
-  const n = base.length;
-
-  const prof: THREE.Vector2[] = [];
-  for (let i = 0; i <= 12; i++) {
-    const t = i / 12;
-    const y = -0.36 + t * 0.72;
-    const r = 0.27 * Math.sqrt(Math.max(0, 1 - Math.pow((y) / 0.4, 2))) + 0.02;
-    prof.push(new THREE.Vector2(r, y));
-  }
-  const bodyG = new THREE.LatheGeometry(prof, mobile ? 12 : 18);
-  const body = new THREE.InstancedMesh(bodyG, mats.lantern[0], n);
-  const capParts = [
-    new THREE.CylinderGeometry(0.13, 0.15, 0.08, 12).translate(0, 0.38, 0),
-    new THREE.CylinderGeometry(0.13, 0.11, 0.08, 12).translate(0, -0.38, 0),
-    new THREE.CylinderGeometry(0.008, 0.008, 0.7, 4).translate(0, 0.77, 0),
-    new THREE.ConeGeometry(0.05, 0.28, 6).rotateX(Math.PI).translate(0, -0.56, 0),
-  ];
-  const capG = mergeGeometries(capParts.map(g => g.toNonIndexed()))!;
-  const cap = new THREE.InstancedMesh(capG, mats.lanternCap, n);
-  body.castShadow = false; cap.castShadow = false;
-  body.frustumCulled = cap.frustumCulled = false;
-  root.add(body, cap);
-  return { body, cap, base, dummy: new THREE.Object3D() };
-}

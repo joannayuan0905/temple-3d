@@ -13,7 +13,7 @@ export const SCROLL_KEYFRAMES: Keyframe[] = [
   // 03 · 天公爐畔 — low, close to the censer, hall soft behind (55mm)
   { name: 'burner', pos: V(2.5, 1.5, 7.9), target: V(-0.2, 2.75, 1.4), fov: 36, aperture: 0.75, focus: 5.8 },
   // 04 · 正殿微光 — through the lattice doors into the hall (40mm)
-  { name: 'hall', pos: V(0.0, 2.45, -5.25), target: V(0.0, 1.95, -13.2), fov: 44, aperture: 0.45, focus: 6.2 },
+  { name: 'hall', pos: V(0.0, 2.45, -5.25), target: V(0.0, 2.6, -13.2), fov: 44, aperture: 0.4, focus: 7.4 },
   // 05 · 靜心片刻 — from the verandah looking back over the courtyard (35mm)
   { name: 'finale', pos: V(-12.0, 27.0, 41.0), target: V(5.6, 1.0, -2.6), fov: 33, aperture: 0.0, focus: 42, wide: true },
 ];

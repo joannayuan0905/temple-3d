@@ -136,6 +136,7 @@ export interface Mats {
   stone: THREE.MeshStandardMaterial;
   stoneStep: THREE.MeshStandardMaterial;
   granite: THREE.MeshStandardMaterial;
+  graniteCol: THREE.MeshStandardMaterial;
   wood: THREE.MeshStandardMaterial;
   woodLight: THREE.MeshStandardMaterial;
   vermilion: THREE.MeshStandardMaterial;
@@ -206,6 +207,7 @@ export function createMaterials(mobile: boolean): Mats {
   const band = T.reliefBand(mobile ? 512 : 1024, mobile ? 64 : 128);
   band.map.repeat.set(3, 1); band.normal.repeat.set(3, 1);
   const gc = T.giltCarving(ts);
+  for (const t of [gc.map, gc.normal, gc.rough!]) t.repeat.set(3.2, 3.2);
   const beam = T.beamPainting(mobile ? 1024 : 2048, mobile ? 128 : 256);
   const skirt = T.tableSkirt();
   const silk = T.shrineSilk();
@@ -220,6 +222,7 @@ export function createMaterials(mobile: boolean): Mats {
     courtGround: std({ ...P(graniteSlab, 0.9), roughness: 1, color: '#cfc9be' }, { ground: true }),
     stoneStep: std({ ...P(graniteFine, 1.0), roughness: 1, color: '#c9c3b8' }),
     granite: std({ ...P(graniteFine, 1.2), roughness: 1, color: '#a9a49c' }),
+    graniteCol: std({ ...P(retile(graniteFine, 1.0, 2.0), 1.0), roughness: 1, color: '#9d9890' }),
     plinth: std({ ...P(graniteFine, 1.1), roughness: 1, color: '#9a948b' }),
     wood: std({ ...P(darkWood, 1.0), roughness: 1, color: '#7d6a5c' }),
     woodLight: std({ ...P(fineWood, 1.0), roughness: 1, color: '#c8a98e' }),
@@ -229,12 +232,12 @@ export function createMaterials(mobile: boolean): Mats {
     ridge: std({ ...P(graniteFine, 0.8), roughness: 1, color: '#4a4442' }, { clayTint: new THREE.Color(0.85, 0.83, 0.79) }),
     masonry: std({ ...P(brick, 1.0), roughness: 1, color: '#b6a294' }),
     door: std({ map: door.map, normalMap: door.normal, normalScale: new THREE.Vector2(1, 1), emissiveMap: door.emis, emissive: new THREE.Color('#ffb066'), emissiveIntensity: 0.0, roughness: 0.72 }),
-    bronze: std({ map: br.map, normalMap: br.normal, roughnessMap: br.rough, roughness: 0.85, metalness: 0.62, color: '#e6d6bc' }),
-    bronzeBand: std({ map: band.map, normalMap: band.normal, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.6, metalness: 0.6, color: '#d9c7a6' }),
+    bronze: std({ map: br.map, normalMap: br.normal, roughnessMap: br.rough, roughness: 0.95, metalness: 0.45, color: '#d8ccb8' }),
+    bronzeBand: std({ map: band.map, normalMap: band.normal, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.7, metalness: 0.45, color: '#b0a088' }),
     earth: std({ map: ea.map, normalMap: ea.normal, roughness: 0.97, color: '#c4baa9' }, { ground: true }),
     interiorFloor: std({ ...P(terracotta, 0.9), roughness: 0.85, color: '#9a7a66' }),
     gilt: std({ color: '#a8874f', roughnessMap: gc.rough, roughness: 0.7, metalness: 0.75, normalMap: br.normal, normalScale: new THREE.Vector2(0.25, 0.25) }),
-    giltCarve: std({ map: gc.map, normalMap: gc.normal, normalScale: new THREE.Vector2(1.3, 1.3), roughnessMap: gc.rough, roughness: 0.75, metalness: 0.7, color: '#ffffff' }),
+    giltCarve: std({ map: gc.map, normalMap: gc.normal, normalScale: new THREE.Vector2(1.0, 1.0), roughnessMap: gc.rough, roughness: 0.8, metalness: 0.65, color: '#ffffff' }),
     niche: std({ map: silk.map, normalMap: silk.normal, emissiveMap: silk.map, color: '#ffffff', emissive: new THREE.Color('#ff9a60'), emissiveIntensity: 0.0, roughness: 0.85 }),
     silk: std({ map: silk.map, normalMap: silk.normal, color: '#ffffff', roughness: 0.75, side: THREE.DoubleSide }),
     cloth: std({ color: '#5a2219', roughness: 0.92, normalMap: silk.normal, normalScale: new THREE.Vector2(0.4, 0.4) }),
@@ -242,7 +245,7 @@ export function createMaterials(mobile: boolean): Mats {
     cushion: std({ color: '#6e2118', roughness: 0.88, normalMap: silk.normal, normalScale: new THREE.Vector2(0.6, 0.6) }),
     candle: std({ color: '#f3d9a8', emissive: new THREE.Color('#ffb060'), emissiveIntensity: 2.2, roughness: 0.6 }),
     candleWax: std({ color: '#8e2a1c', roughness: 0.45 }),
-    ash: std({ color: '#8d8780', roughness: 1.0, normalMap: ea.normal, normalScale: new THREE.Vector2(1.5, 1.5) }),
+    ash: std({ color: '#4a4540', roughness: 1.0 }),
     paintedBeam: std({ map: beam.map, normalMap: beam.normal, roughnessMap: beam.rough, roughness: 1, color: '#ffffff' }),
     coupletA: std({ map: cp1.map, normalMap: cp1.normal, roughness: 0.5, metalness: 0.15 }),
     coupletB: std({ map: cp2.map, normalMap: cp2.normal, roughness: 0.5, metalness: 0.15 }),
