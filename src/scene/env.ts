@@ -158,8 +158,10 @@ export function createLights(scene: THREE.Scene, mobile: boolean) {
   };
   const corridor = [point(-7.6, 2.3, 1.2, '#ff9a5a', 11), point(7.6, 2.3, 1.2, '#ff9a5a', 11)];
   const interior = point(0, 2.5, -10.8, '#ffb46a', 12);
+  // soft warm fill from the open doors so the altar front (table skirt) never falls to black
+  const hallFill = point(0, 1.55, -8.4, '#ffbf85', 6.5);
   const verandah = mobile ? null : point(0, 4.0, -5.2, '#ff9a5a', 9);
   const gate = mobile ? null : point(0, 3.4, 13.4, '#ff9a5a', 8);
   const burner = mobile ? null : point(1.1, 2.6, 4.4, '#ffb070', 5);
-  return { sun, hemi, corridor, interior, verandah, gate, burner };
+  return { sun, hemi, corridor, interior, hallFill, verandah, gate, burner };
 }

@@ -173,6 +173,13 @@ async function boot() {
     btnSound.setAttribute('aria-pressed', String(on));
   }
   btnSound.addEventListener('click', toggleSound);
+  document.querySelectorAll<HTMLButtonElement>('.card-toggle').forEach(t => t.addEventListener('click', () => {
+    const card = t.closest('.sw-card')!;
+    const collapsed = card.classList.toggle('collapsed');
+    t.textContent = collapsed ? '＋' : '－';
+    t.setAttribute('aria-expanded', String(!collapsed));
+    t.setAttribute('aria-label', collapsed ? '展開說明' : '收合說明');
+  }));
 
   // ---------------- free orbit ----------------
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -360,6 +367,7 @@ async function boot() {
     const candle = reduced ? 1 : 1 + Math.sin(time * 7.3) * 0.02 + Math.sin(time * 3.1) * 0.025;
     const interiorOn = smooth(tFold, 4.4, 6.0);
     lights.interior.intensity = mood.interior * interiorOn * candle;
+    lights.hallFill.intensity = mood.interior * 0.32 * interiorOn;
     mats.door.emissiveIntensity = mood.doorGlow * interiorOn;
     mats.niche.emissiveIntensity = 0.42 * interiorOn * candle;
     if (lights.burner) lights.burner.intensity = 2.2 * lanternOn * candle;
@@ -382,6 +390,10 @@ async function boot() {
       // portrait: dolly back on exterior wide shots instead of widening the lens
       const k = 1 + (1 - aspect) * 1.25 * tour.wide;
       tour.pos.sub(tour.target).multiplyScalar(k).add(tour.target);
+      // portrait finale: recentre on the temple instead of the off-axis landscape composition
+      const fw = smooth(prog, 0.8, 1.0) * (1 - aspect);
+      tour.target.x = lerp(tour.target.x, -1.2, fw);
+      tour.pos.x = lerp(tour.pos.x, tour.pos.x - 4, fw);
     }
     if (tFold < INTRO_END - 1e-3) getIntroCamera(tFold, aspect, tour, goal, up);
     else { goal.pos.copy(tour.pos); goal.target.copy(tour.target); goal.fov = tour.fov; goal.aperture = tour.aperture; goal.focus = tour.focus; up.set(0, 1, 0); }

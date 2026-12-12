@@ -97,6 +97,8 @@ body.ready .sw-hero .sw-btn { animation: fadeUp 1.6s ease 2.6s forwards; }
   transition: -webkit-mask-position 1.8s cubic-bezier(.45,.05,.2,1), mask-position 1.8s cubic-bezier(.45,.05,.2,1);
 }
 .sw-chapter.inked .ink-h2 { -webkit-mask-position: 0% 0; mask-position: 0% 0; }
+.card-toggle { display: none; position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border: 0; background: transparent; color: rgba(243, 236, 224, 0.6); font: 400 16px/1 var(--serif); cursor: pointer; pointer-events: auto; }
+.sw-card { position: relative; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
 .sw-btn.ghost { color: var(--ivory); border-color: rgba(243, 236, 224, 0.35); font-size: 13px; letter-spacing: 0.24em; padding: 11px 16px 11px 19px; }
 .sw-btn.ghost:hover, .sw-btn.ghost:focus-visible { background: rgba(243, 236, 224, 0.9); color: #1d1a18; }
@@ -141,7 +143,16 @@ body.hud-hidden #scroll-world, body.hud-hidden #sw-rail, body.hud-hidden #topbar
   .hero-scrim { background: linear-gradient(rgba(235, 228, 214, 0.92) 0%, rgba(235, 228, 214, 0.6) 46%, rgba(235, 228, 214, 0) 70%); }
   .hero-title-img { width: min(62vw, 300px); }
   .sw-chapter, .sw-chapter.align-br, .sw-chapter.align-bl, .sw-chapter.align-tl { justify-content: center; align-items: flex-end; padding: 0 16px calc(10vh + 6vh); }
-  .sw-chapter.sw-finale { padding-bottom: 6vh; }
+  .sw-chapter.sw-finale, .sw-chapter.sw-finale.align-tr { align-items: flex-end; justify-content: center; padding: 0 12px max(14px, env(safe-area-inset-bottom)); }
+  .sw-finale .sw-card { padding: 16px 18px 14px; background: linear-gradient(160deg, rgba(18, 16, 20, 0.5), rgba(18, 16, 20, 0.34)); }
+  .sw-finale .sw-card .sw-eyebrow { margin-bottom: 8px; }
+  .sw-finale .ink-h2 { font-size: 24px; margin-bottom: 8px; }
+  .sw-finale .sw-card p { font-size: 13.5px; line-height: 1.85; }
+  .sw-finale .card-actions { margin-top: 12px; gap: 8px; flex-wrap: nowrap; }
+  .sw-finale .sw-btn.ghost { padding: 9px 10px 9px 12px; font-size: 12px; letter-spacing: 0.14em; flex: 1 1 0; white-space: nowrap; }
+  .card-toggle { display: block; }
+  .sw-card.collapsed > p:not(.sw-eyebrow), .sw-card.collapsed .card-actions { display: none; }
+  .sw-card.collapsed .ink-h2 { margin-bottom: 0; }
   .sw-card { max-width: 100%; padding: 22px 24px; }
   .sw-card p { font-size: 14.5px; }
   #sw-rail { right: 8px; gap: 10px; }
