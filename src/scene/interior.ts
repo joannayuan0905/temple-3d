@@ -76,7 +76,7 @@ export function buildInterior(b: Builder, content: THREE.Group, hY: number, alta
 /** Bronze bell (鐘) in a wooden frame on the 正殿 verandah, west bay. The bell hangs from its own
  * pivot so it can swing when struck. Returns the pivot, its world position and a collision box. */
 export function buildBell(b: Builder, content: THREE.Group, bronze: THREE.Material, hY: number) {
-  const x = -5.6, z = -6.7, top = hY + 2.55;
+  const x = -5.6, z = -6.7, top = hY + 3.05; // bell rim hangs ≈ 2.2 m above the verandah floor
   // frame: two posts on stone feet, a crossbeam with upturned ends, braces
   for (const s of [-1, 1]) {
     b.add('stoneStep', box(0.3, 0.12, 0.42, x + s * 0.68, hY + 0.06, z));
@@ -101,5 +101,5 @@ export function buildBell(b: Builder, content: THREE.Group, bronze: THREE.Materi
   bell.castShadow = true;
   pivot.add(bell);
   content.add(pivot);
-  return { pivot, mesh: bell, pos: new THREE.Vector3(x, hY + 1.6, z), bounds: { x0: x - 0.85, x1: x + 0.85, z0: z - 0.26, z1: z + 0.26 } };
+  return { pivot, mesh: bell, pos: new THREE.Vector3(x, hY + 2.1, z), bounds: { x0: x - 0.85, x1: x + 0.85, z0: z - 0.26, z1: z + 0.26 } };
 }

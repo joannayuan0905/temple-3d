@@ -14,7 +14,7 @@ export const L = {
   court: { x0: -8, x1: 8, z0: -4.5, z1: 8.5 },
   // side corridors share the gate platform height and run from the hall terrace up to the gate's
   // front-wall line, where their gable end closes the compound corner (no separate corner walls).
-  corridor: { inner: 8.4, outer: 11.0, z0: -4.5, z1: 10.5, cols: [9.0, 6.4, 3.8, 1.2, -1.4, -4.0], floorH: 0.45, eaveY: 3.6, ridgeY: 4.7, eaveX: 8.05 },
+  corridor: { inner: 8.4, outer: 11.0, z0: -4.5, z1: 10.5, cols: [9.0, 6.4, 3.8, 1.2, -1.4, -4.0], floorH: 0.45, eaveY: 4.05, ridgeY: 5.15, eaveX: 8.05, colH: 2.8 },
   // one wall system everywhere: brick dado to 1.1 m, molding strip, plaster above, tile coping
   wall: { dado: 1.1, h: 3.45 },
   burner: { x: 0, z: 2.6 },

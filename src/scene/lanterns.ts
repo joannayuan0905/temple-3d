@@ -7,7 +7,7 @@ import { rand } from '../textures';
 // 宮燈: oval paper lantern on bamboo hoops, dark turned-wood rings top & bottom, hanging cord,
 // red silk tassel. Three calligraphy variants (平安 / 清淨 / 靜心) → three instanced body meshes.
 
-export interface LanternInstance { x: number; y: number; z: number; phase: number; order: number; variant: number }
+export interface LanternInstance { x: number; y: number; z: number; phase: number; order: number; variant: number; /** explicit cord length (m) when the hang point is known, bypassing the raycast */ cord?: number }
 export interface Lanterns {
   meshes: { mesh: THREE.InstancedMesh; ids: number[] }[]; // ids[slot] = index into base
   base: LanternInstance[];
@@ -33,7 +33,11 @@ export function buildLanterns(mats: Mats, root: THREE.Group, mobile: boolean, an
   for (const s of [-1, 1]) {
     for (let k = 0; k < C.cols.length - 1; k++) {
       const z = (C.cols[k] + C.cols[k + 1]) / 2;
-      base.push({ x: s * 8.75, y: 2.55, z, phase: rand() * 6.28, order: k * 0.9, variant: v++ % 3 });
+      // hung from the corridor roof soffit: tassel tip ≈ 2.2 m above the corridor floor (clears a 160 cm visitor's head)
+      const x = s * 8.85;
+      const soffit = C.eaveY + ((Math.abs(x) - C.eaveX) / ((C.eaveX + C.outer + 0.35) / 2 - C.eaveX)) * (C.ridgeY - C.eaveY) - 0.36; // measured soffit ≈ 0.17 m under the roof line; cord ends 3 cm inside it
+      const y = C.floorH + 3.05;
+      base.push({ x, y, z, phase: rand() * 6.28, order: k * 0.9, variant: v++ % 3, cord: Math.max(0.12, soffit - (y + 0.43)) });
     }
   }
   for (const x of [-6.5, -4.3, -1.45, 1.45, 4.3, 6.5]) base.push({ x, y: Math.abs(x) < 2 ? 3.95 : 3.55, z: L.gate.z1 + 0.15, phase: rand() * 6.28, order: 0.2 + Math.abs(x) * 0.15, variant: Math.abs(x) < 2 ? 0 : 1 });
@@ -94,6 +98,7 @@ export function buildLanterns(mats: Mats, root: THREE.Group, mobile: boolean, an
   const cordBase = Hh + 0.1;
   const fallback: number[] = [];
   const cordLen = base.map((b, i) => {
+    if (b.cord !== undefined) return b.cord;
     const hit = anchor(b.x, b.y + cordBase, b.z);
     if (hit !== null && hit - (b.y + cordBase) < 2.2) return Math.max(0.12, hit - (b.y + cordBase) + 0.02);
     fallback.push(i);

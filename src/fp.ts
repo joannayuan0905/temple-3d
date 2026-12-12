@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { L } from './layout';
 import { BAMBOO_CLUMPS } from './scene/floorplan';
 
-// First-person free mode: real human scale (eye 1.60 m, capsule radius 0.28 m), walking 1.4 m/s
+// First-person free mode: real human scale (eye 1.50 m, capsule radius 0.28 m), walking 1.4 m/s
 // (Shift 2.4 m/s) with 0.18 s acceleration, step-up ≤ 0.25 m onto steps/platforms, circle-vs-AABB
 // collision with sliding against walls, columns, altar, censer, planters and furniture.
 // Desktop: WASD/arrows + drag-to-look. Mobile: virtual joystick (left) + drag-to-look (anywhere else).
@@ -11,7 +11,7 @@ export interface Pose { pos: THREE.Vector3; target: THREE.Vector3; fov: number }
 export interface Box { x0: number; x1: number; z0: number; z1: number }
 
 const clamp = THREE.MathUtils.clamp;
-export const EYE = 1.6;
+export const EYE = 1.5; // eye height of a 160 cm visitor
 const RADIUS = 0.28;
 const STEP_UP = 0.25;
 const MAX_DROP = 0.5;
@@ -61,7 +61,7 @@ export function buildColliders(extra: Box[]): Box[] {
   sym(G.centerHalf - 0.16, G.centerHalf + 0.02, G.wallZ - 1.65, G.wallZ - 0.05);
   for (const x of [-7.6, -5.4, -2.1, 2.1, 5.4, 7.6]) { post(x, G.frontCols, 0.28); post(x, G.backCols, 0.28); }
   // censer pedestal, planters, the two courtyard bamboo clumps
-  post(L.burner.x, L.burner.z, 1.06);
+  post(L.burner.x, L.burner.z, 0.7); // scaled 天公爐 pedestal (octagon r ≈ 0.53 m) + 0.17 m buffer so the bowl never fills the screen
   post(L.tree.x, L.tree.z, 1.0);
   for (const [x, z] of BAMBOO_CLUMPS.slice(0, 2)) post(x, z, 0.92);
   b.push(...extra);
@@ -76,7 +76,7 @@ const pose = (x: number, z: number, tx: number, ty: number, tz: number, fov = 64
 export const JUMPS: { name: string; pose: () => Pose }[] = [
   { name: '三川門', pose: () => pose(0, 16.6, 0, 2.6, 8) },
   { name: '廟埕', pose: () => pose(-3.6, 7.0, 1.4, 2.0, -3) },
-  { name: '天公爐', pose: () => pose(1.7, 5.0, 0, 1.7, 2.6) },
+  { name: '天公爐', pose: () => pose(1.5, 4.9, 0, 1.15, 2.6) },
   { name: '側廊', pose: () => pose(9.7, 5.0, 9.7, 2.0, -3) },
   { name: '正殿', pose: () => pose(0, -7.95, 0, 2.4, -12.5) }, // just inside the door, clear of the 跪凳
 ];
@@ -201,7 +201,7 @@ export class FirstPerson {
     this.vel.set(0, 0);
     this.tween(this.currentPose(), to, () => { this.state = 'on'; });
   }
-  /** Instant placement (tests / debug): y is ignored, the eye sits 1.60 m above the floor. */
+  /** Instant placement (tests / debug): y is ignored, the eye sits 1.50 m above the floor. */
   teleport(x: number, z: number, yaw: number, pitch = 0) {
     this.tw = null;
     this.state = 'on';

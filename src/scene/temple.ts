@@ -39,6 +39,8 @@ export interface Temple {
   burnerTop: THREE.Vector3;
   smokeOrigins: THREE.Vector3[];
   incenseTips: THREE.Mesh;
+  /** 上香: plants three extra lit sticks in the 天公爐 ash (idempotent) */
+  lightIncense: () => void;
   shrine: Shrine;
   hallContent: THREE.Group;
   bell: ReturnType<typeof buildBell>;
@@ -200,14 +202,14 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
   // One module with the gate: same platform, same column radius and 柱珠, painted bays, and a roof whose
   // inner eave stays clear of the gate hall's side wall and runs *under* the gate's side eaves (過水).
   const P = C.floorH;
-  const colH = 2.35;
+  const colH = C.colH; // 2.80: painted 額枋 soffit sits ≈ 2.5 m above the corridor floor (was 2.0 m)
   for (const s of [-1, 1]) {
     const pivotX = s * C.outer;
     fold(s < 0 ? 'corridorL' : 'corridorR', [pivotX, P, 0], 'z', s < 0 ? -Math.PI / 2 : Math.PI / 2, 1.45, 2.3, (b) => {
       for (const z of C.cols) column(b, s * C.inner, P, z, colH, 0.21);
       const len = C.z1 - C.z0;
       const zc = (C.z0 + C.z1) / 2;
-      const wallTop = 3.56; // meets the roof underside at the wall line
+      const wallTop = 4.01; // meets the roof underside at the wall line
       const wx = s * (C.outer - 0.16);
       // outer wall (brick dado below, plaster above) + north end wall closing the compound corner
       wallRun(b, 'z', wx, C.z0, C.z1, P, wallTop, 0.32, false);
@@ -224,7 +226,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
       // eave purlin on the column line, running into the end walls at both ends
       const yTop = P + colH + 0.47;
       b.add('wood', box(0.24, 0.2, len, s * C.inner, yTop + 0.1, zc));
-      paintedBays(b, C.cols, P + colH - 0.2, s * C.inner, 'z', 0.3, 0.2, 0.2);
+      paintedBays(b, C.cols, P + colH - 0.17, s * C.inner, 'z', 0.28, 0.2, 0.2);
       // tie beams (通樑) column → outer wall; the northern one starts at the gate's back column so the two
       // frames read as one timber structure
       for (const z of C.cols) {
@@ -436,7 +438,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
   };
   const lanterns = buildLanterns(mats, root, mobile, anchor);
 
-  return { root, folds, hallDoors, lanterns, burnerTop: burner.top, smokeOrigins: burner.smokeOrigins, incenseTips: burner.tips, shrine, hallContent, bell, hallA };
+  return { root, folds, hallDoors, lanterns, burnerTop: burner.top, smokeOrigins: burner.smokeOrigins, incenseTips: burner.tips, lightIncense: burner.lightIncense, shrine, hallContent, bell, hallA };
 }
 
 function addRoofGableOnly(b: Builder, x: number, y: number, zc: number, ridgeY: number, eaveY: number, d: number) {

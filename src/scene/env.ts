@@ -157,7 +157,7 @@ export function createLights(scene: THREE.Scene, mobile: boolean) {
     scene.add(p);
     return p;
   };
-  const corridor = [point(-7.6, 2.3, 1.2, '#ff9a5a', 11), point(7.6, 2.3, 1.2, '#ff9a5a', 11)];
+  const corridor = [point(-7.6, 3.0, 1.2, '#ff9a5a', 11), point(7.6, 3.0, 1.2, '#ff9a5a', 11)];
   // Hall interior. None of these lights casts shadows, so each one is shaped so that its range / cone can't
   // reach any surface outside the hall that faces it: the ground behind the back wall (z < −14), the rear
   // compound wall, or the terrace beyond the side walls (|x| > 7.5).

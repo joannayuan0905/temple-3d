@@ -11,7 +11,7 @@ export const SCROLL_KEYFRAMES: Keyframe[] = [
   // 02 · 廟埕 — just inside the gate, lantern rows & bamboo shadow (35mm)
   { name: 'court', pos: V(-4.2, 1.7, 7.5), target: V(4.8, 2.4, -2.8), fov: 48, aperture: 0.3, focus: 9 },
   // 03 · 天公爐 — low, close to the censer, hall soft behind (55mm)
-  { name: 'burner', pos: V(2.5, 1.5, 7.9), target: V(-0.2, 2.75, 1.4), fov: 36, aperture: 0.75, focus: 5.8 },
+  { name: 'burner', pos: V(2.1, 1.45, 6.4), target: V(-0.25, 1.55, 1.2), fov: 38, aperture: 0.6, focus: 4.3 },
   // 04 · 正殿 — through the lattice doors into the hall (40mm)
   { name: 'hall', pos: V(0.0, 2.45, -5.25), target: V(0.0, 2.6, -13.2), fov: 44, aperture: 0.4, focus: 7.4 },
   // 05 · 神桌 — close on the altar: candles, censer, flowers, fruit, tea; room to toss 筊 in front

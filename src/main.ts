@@ -14,6 +14,7 @@ import { Ambience } from './audio';
 import { FirstPerson, JUMPS, zoneAt, groundY, EYE, type Pose, type Zone } from './fp';
 import { Jiaobei, VERDICT_TEXT, type TossResult } from './jiaobei';
 import { emberU } from './scene/burner';
+import { L } from './layout';
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, smooth = THREE.MathUtils.smoothstep;
 const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
@@ -244,11 +245,13 @@ async function boot() {
     else fp.enter({ pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov }, spawnPose());
     exploreHint.classList.add('show');
     clearTimeout(hintTimer);
-    hintTimer = window.setTimeout(() => exploreHint.classList.remove('show'), 6000);
+    // touch devices keep a compact hint on screen for the whole visit; desktop fades it after 6 s
+    if (!matchMedia('(pointer: coarse)').matches) hintTimer = window.setTimeout(() => exploreHint.classList.remove('show'), 6000);
   }
   function exitExplore() {
     if (mode !== 'explore' || fp.state === 'leaving') return;
     exploreHint.classList.remove('show');
+    document.getElementById('fp-toast')?.classList.remove('show');
     closeToss(true);
     body.classList.add('explore-leaving');
     fp.leave(() => tourPose, () => {
@@ -259,6 +262,12 @@ async function boot() {
     });
   }
   btnExplore.addEventListener('click', () => (mode === 'explore' ? exitExplore() : enterExplore()));
+  {
+    // free mode on small screens: the credit line collapses to an ⓘ chip so it never covers the lintel / plaques
+    const credit = document.getElementById('credit')!;
+    const ct = document.getElementById('credit-toggle')!;
+    ct.addEventListener('click', () => { const o = credit.classList.toggle('open'); ct.setAttribute('aria-expanded', String(o)); });
+  }
   document.querySelectorAll<HTMLButtonElement>('[data-jump]').forEach(el => el.addEventListener('click', () => { const p = JUMPS[parseInt(el.dataset.jump!, 10)].pose(); p.fov = fpFov(); fp.jump(p); }));
 
   // ---- 擲筊 ----
@@ -323,16 +332,37 @@ async function boot() {
   }));
 
   // ---- interactions: what is within reach in first person ----
-  type Act = 'bell' | 'toss' | null;
+  type Act = 'bell' | 'toss' | 'incense' | null;
   const bellPos = temple.bell.pos;
   function nearAct(): Act {
     if (mode !== 'explore' || fp.state !== 'on') return null;
     const p = fp.pos;
     if (Math.hypot(p.x - bellPos.x, p.z - bellPos.z) < 1.9) return 'bell';
     if (Math.abs(p.x) < 2.6 && p.z < -8.0 && p.z > altar.tz2 && groundY(p.x, p.z) > 0.9) return 'toss';
+    if (Math.hypot(p.x - L.burner.x, p.z - L.burner.z) < 1.8) return 'incense';
     return null;
   }
-  function interact(a: Act) { if (a === 'bell') ringBell(); else if (a === 'toss') startToss(); }
+  // ---- 上香: plant three lit sticks, a little more smoke, a warm line of text ----
+  const toastEl = document.getElementById('fp-toast')!;
+  let toastTimer = 0, incenseBoost = 0, incenseCount = 0;
+  const INCENSE_LINES = [
+    '點三炷香，向天公拜三拜。心裡的話，慢慢說就好。',
+    '香煙裊裊上升，願你平安、順心。',
+    '再拜一拜，心意神明都收到了。',
+  ];
+  function showToast(text: string) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 5200);
+  }
+  function offerIncense() {
+    temple.lightIncense();
+    incenseBoost = 1;
+    showToast(INCENSE_LINES[Math.min(incenseCount, INCENSE_LINES.length - 1)]);
+    incenseCount++;
+  }
+  function interact(a: Act) { if (a === 'bell') ringBell(); else if (a === 'toss') startToss(); else if (a === 'incense') offerIncense(); }
   actBtn.addEventListener('click', () => interact(nearAct()));
 
   // click / tap on the bell or the 筊 blocks (tour and first person)
@@ -421,6 +451,7 @@ async function boot() {
 
   if (skipIntro) requestAnimationFrame(() => window.scrollTo(0, center(0)));
 
+  if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __THREE: THREE }); // measurement hooks (dev server only)
   (window as unknown as { __sceneDebug: unknown }).__sceneDebug = {
     setIntroTime(t: number) { override.intro = t; override.p = 0; snapNext = true; },
     setProgress(p: number) { override.intro = INTRO_END; override.p = p; snapNext = true; },
@@ -448,7 +479,7 @@ async function boot() {
   (window as unknown as { __temple: unknown }).__temple = {
     enterFreeMode: (instant = true) => enterExplore(instant),
     exitFreeMode: () => exitExplore(),
-    /** y is ignored: the eye always sits 1.60 m above the floor at (x, z) */
+    /** y is ignored: the eye always sits 1.50 m above the floor at (x, z) */
     fpTeleport: (x: number, _y: number, z: number, yaw = 0, pitch = 0) => { if (mode !== 'explore') enterExplore(true); fp.teleport(x, z, yaw, pitch); return fp.state; },
     fpState: () => ({ mode, state: fp.state, x: fp.pos.x, z: fp.pos.z, eyeY: camera.position.y, yaw: fp.yaw, pitch: fp.pitch, zone: zoneAt(fp.pos.x, fp.pos.z), near: nearAct(), floor: groundY(fp.pos.x, fp.pos.z), eye: EYE }),
     fpKeys: (keys: string[], ms: number) => new Promise<void>(res => { keys.forEach(k => dispatchEvent(new KeyboardEvent('keydown', { key: k }))); setTimeout(() => { keys.forEach(k => dispatchEvent(new KeyboardEvent('keyup', { key: k }))); res(); }, ms); }),
@@ -508,7 +539,7 @@ async function boot() {
     for (const { mesh } of L.meshes) mesh.instanceMatrix.needsUpdate = true;
     cordM.forEach((m, i) => L.cord.setMatrixAt(i, m));
     L.cord.instanceMatrix.needsUpdate = true;
-    smoke.uniforms.uAmount.value = smooth(t, 5.0, 6.6);
+    smoke.uniforms.uAmount.value = smooth(t, 5.0, 6.6) * (1 + 0.8 * incenseBoost);
   }
 
   function resize() {
@@ -648,8 +679,9 @@ async function boot() {
     // ---- doors of the hall (chapter 4) ----
     exploreDoor = lerp(exploreDoor, mode === 'explore' ? 1 : 0, 1 - Math.exp(-dt * 2));
     const open = Math.max(smooth(prog, 0.52, 0.72) * (tFold >= INTRO_END - 0.01 ? 1 : 0), exploreDoor);
-    temple.hallDoors[0].rotation.y = open * 1.45;
-    temple.hallDoors[1].rotation.y = -open * 1.45;
+    // leaves swing OUTWARD onto the verandah (inward they stood 1.2 m into the hall and blocked 龍邊 / 虎邊 views)
+    temple.hallDoors[0].rotation.y = -open * 1.45;
+    temple.hallDoors[1].rotation.y = open * 1.45;
 
     // ---- camera ----
     const aspect = innerWidth / innerHeight;
@@ -665,6 +697,9 @@ async function boot() {
       const hw = (1 - smooth(Math.abs(prog - 0.75), 0.06, 0.2)) * pw;
       tour.pos.y += 0.3 * hw;
       tour.target.y -= 1.45 * hw;
+      // portrait 天公爐: aim lower so the (waist-high) censer rides above the chapter card
+      const bw = (1 - smooth(Math.abs(prog - 0.5), 0.05, 0.18)) * pw;
+      tour.target.y -= 1.1 * bw;
       const aw = smooth(prog, 0.85, 1.0) * pw;
       tour.pos.z += 0.5 * aw; tour.pos.x -= 0.5 * aw;
       tour.target.y -= 0.55 * aw;
@@ -712,11 +747,12 @@ async function boot() {
         if (a !== lastAct) {
           lastAct = a;
           actBtn.hidden = !a;
-          actLabel.textContent = a === 'bell' ? '敲鐘' : '擲筊';
+          actLabel.textContent = a === 'bell' ? '敲鐘' : a === 'incense' ? '上香' : '擲筊';
         }
       } else if (lastAct) { lastAct = null; actBtn.hidden = true; }
     }
     jiaobei.update(rawDt);
+    incenseBoost *= Math.exp(-dt * 0.06); // smoke stays a little thicker for ~half a minute
     // bell swing after a strike
     bellSwing *= Math.exp(-dt * 0.9);
     temple.bell.pivot.rotation.x = Math.sin(time * 4.2) * 0.07 * bellSwing;
