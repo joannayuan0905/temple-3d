@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { canvasTex, heightToNormal } from './pbr';
 
-// Procedural CanvasTextures: stone, aged hinoki wood, lacquer, roof tiles, lattice, bronze.
-// Everything is drawn with 2D canvas primitives + scaled noise layers (fast startup, zero downloads).
+// Procedural CanvasTextures for the hand-crafted surfaces Poly Haven can't supply:
+// lacquer, lattice doors, bronze, gilt carving, embroidery, beam painting, couplets, lanterns, plaques.
+// Every set ships a colour map + a Sobel-derived normal map (+ roughness where it matters).
 
 let seed = 1337;
 export function rand() {
@@ -9,17 +11,19 @@ export function rand() {
   return (seed - 1) / 2147483646;
 }
 
+export const BRUSH_FONT = '"LXGW WenKai TC", "Noto Serif TC", "Noto Serif CJK TC", serif';
+
 function canvas(w: number, h: number) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   return { c, ctx };
 }
 
 /** Low-frequency blotch layer: tiny random canvas scaled up with smoothing. */
-function blotch(ctx: CanvasRenderingContext2D, w: number, h: number, cells: number, alpha: number, dark = '#000', light = '#fff') {
-  const { c: n, ctx: nx } = canvas(cells, cells);
-  for (let y = 0; y < cells; y++) for (let x = 0; x < cells; x++) {
+function blotch(ctx: CanvasRenderingContext2D, w: number, h: number, cells: number, alpha: number, dark = '#000', light = '#fff', cellsY = cells) {
+  const { c: n, ctx: nx } = canvas(cells, cellsY);
+  for (let y = 0; y < cellsY; y++) for (let x = 0; x < cells; x++) {
     nx.fillStyle = rand() > 0.5 ? dark : light;
     nx.globalAlpha = rand();
     nx.fillRect(x, y, 1, 1);
@@ -42,16 +46,15 @@ function speckle(ctx: CanvasRenderingContext2D, w: number, h: number, amt: numbe
   ctx.putImageData(img, 0, 0);
 }
 
-function toTex(c: HTMLCanvasElement, color = true, repeat = true) {
-  const t = new THREE.CanvasTexture(c);
-  if (color) t.colorSpace = THREE.SRGBColorSpace;
-  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
-  t.anisotropy = 8;
-  t.needsUpdate = true;
-  return t;
+function blur(src: HTMLCanvasElement, px: number) {
+  const { c, ctx } = canvas(src.width, src.height);
+  ctx.filter = `blur(${px}px)`;
+  ctx.drawImage(src, 0, 0);
+  ctx.filter = 'none';
+  return c;
 }
 
-/** Derive a grayscale bump/roughness map from a color canvas with contrast/bias. */
+/** Derive a grayscale roughness map from a color canvas with contrast/bias. */
 function deriveGray(src: HTMLCanvasElement, contrast: number, bias: number) {
   const { c, ctx } = canvas(src.width, src.height);
   ctx.drawImage(src, 0, 0);
@@ -66,53 +69,17 @@ function deriveGray(src: HTMLCanvasElement, contrast: number, bias: number) {
   return c;
 }
 
-export interface TexSet { map: THREE.Texture; bump: THREE.Texture; rough?: THREE.Texture }
+export interface TexSet { map: THREE.Texture; normal: THREE.Texture; rough?: THREE.Texture; emis?: THREE.Texture }
 
-/** Pale warm limestone / bluestone slabs in running bond (4m x 4m per repeat). */
-export function stoneTiles(size = 1024): TexSet {
-  const { c, ctx } = canvas(size, size);
-  const { c: b, ctx: bx } = canvas(size, size);
-  const px = size / 4; // px per meter
-  ctx.fillStyle = '#6d6a63'; ctx.fillRect(0, 0, size, size);
-  bx.fillStyle = '#000'; bx.fillRect(0, 0, size, size);
-  const rowH = 0.5 * px;
-  for (let r = 0; r < 8; r++) {
-    const off = (r % 2) * 0.5 * px + (rand() - 0.5) * 6;
-    for (let s = -1; s < 5; s++) {
-      const len = 1.0 * px;
-      const x = s * len + off;
-      const y = r * rowH;
-      const g = 3;
-      const tone = 0.9 + rand() * 0.14;
-      const warm = rand() * 10;
-      ctx.fillStyle = `rgb(${(176 + warm) * tone | 0},${(171 + warm * 0.6) * tone | 0},${161 * tone | 0})`;
-      ctx.fillRect(x + g, y + g, len - g * 2, rowH - g * 2);
-      const v = 200 + rand() * 40 | 0;
-      bx.fillStyle = `rgb(${v},${v},${v})`;
-      bx.fillRect(x + g, y + g, len - g * 2, rowH - g * 2);
-      // worn soft edge
-      ctx.strokeStyle = 'rgba(60,55,48,0.18)'; ctx.lineWidth = 3;
-      ctx.strokeRect(x + g + 1, y + g + 1, len - g * 2 - 2, rowH - g * 2 - 2);
-    }
-  }
-  blotch(ctx, size, size, 24, 0.10, '#3a352d', '#e8e2d4');
-  blotch(ctx, size, size, 96, 0.06, '#2a2620', '#ffffff');
-  speckle(ctx, size, size, 26);
-  blotch(bx, size, size, 128, 0.12);
-  speckle(bx, size, size, 30);
-  return { map: toTex(c), bump: toTex(b, false), rough: toTex(deriveGray(c, -1.2, 0.35), false) };
-}
-
-/** Aged dark hinoki wood with vertical grain. */
+/** Aged dark wood with vertical grain (used for bark & small turned pieces). */
 export function woodGrain(base = '#3d2b1f', size = 512): TexSet {
   const { c, ctx } = canvas(size, size);
   ctx.fillStyle = base; ctx.fillRect(0, 0, size, size);
   for (let i = 0; i < 220; i++) {
     const x0 = rand() * size;
-    const w = 0.5 + rand() * 2.2;
     const a = 0.05 + rand() * 0.16;
     ctx.strokeStyle = rand() > 0.5 ? `rgba(15,8,4,${a})` : `rgba(150,110,80,${a * 0.6})`;
-    ctx.lineWidth = w;
+    ctx.lineWidth = 0.5 + rand() * 2.2;
     ctx.beginPath();
     const amp = 2 + rand() * 6, freq = 0.004 + rand() * 0.01, ph = rand() * 6;
     for (let y = 0; y <= size; y += 8) ctx.lineTo(x0 + Math.sin(y * freq + ph) * amp, y);
@@ -120,145 +87,498 @@ export function woodGrain(base = '#3d2b1f', size = 512): TexSet {
   }
   blotch(ctx, size, size, 16, 0.12, '#120a05', '#7a5a40');
   speckle(ctx, size, size, 10);
-  return { map: toTex(c), bump: toTex(deriveGray(c, 2.2, 0), false) };
+  return { map: canvasTex(c, true), normal: canvasTex(heightToNormal(c, 3.0), false) };
 }
 
-/** Deep vermilion lacquer with gentle wear streaks (not neon). */
-export function lacquer(size = 256): TexSet {
-  const { c, ctx } = canvas(size, size * 2);
-  ctx.fillStyle = '#8c3b2b'; ctx.fillRect(0, 0, size, size * 2);
-  for (let i = 0; i < 70; i++) {
-    const x = rand() * size;
-    ctx.fillStyle = rand() > 0.5 ? `rgba(60,18,12,${0.04 + rand() * 0.08})` : `rgba(170,90,70,${0.03 + rand() * 0.06})`;
-    ctx.fillRect(x, 0, 1 + rand() * 4, size * 2);
-  }
-  blotch(ctx, size, size * 2, 12, 0.14, '#3a120c', '#b0604a');
-  speckle(ctx, size, size * 2, 8);
-  return { map: toTex(c), bump: toTex(deriveGray(c, 2.0, 0), false) };
-}
-
-/** Dark glazed barrel-tile courses: channels along the slope (2m x 2m per repeat). */
-export function roofTiles(size = 512): TexSet {
-  const { c, ctx } = canvas(size, size);
-  const { c: b, ctx: bx } = canvas(size, size);
-  const cols = 8;
-  const cw = size / cols;
-  for (let i = 0; i < cols; i++) {
-    const x = i * cw;
-    const g = ctx.createLinearGradient(x, 0, x + cw, 0);
-    g.addColorStop(0.0, '#151211');
-    g.addColorStop(0.18, '#2c2725');
-    g.addColorStop(0.45, '#4a4340');
-    g.addColorStop(0.62, '#3a3431');
-    g.addColorStop(0.85, '#221e1c');
-    g.addColorStop(1.0, '#141110');
-    ctx.fillStyle = g; ctx.fillRect(x, 0, cw, size);
-    const gb = bx.createLinearGradient(x, 0, x + cw, 0);
-    gb.addColorStop(0, '#000'); gb.addColorStop(0.45, '#fff'); gb.addColorStop(1, '#000');
-    bx.fillStyle = gb; bx.fillRect(x, 0, cw, size);
-  }
-  const rows = 6;
-  for (let r = 0; r < rows; r++) {
-    const y = r * size / rows;
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, y, size, 3);
-    ctx.fillStyle = 'rgba(255,240,220,0.05)'; ctx.fillRect(0, y + 3, size, 2);
-    bx.fillStyle = 'rgba(0,0,0,0.6)'; bx.fillRect(0, y, size, 3);
-  }
-  blotch(ctx, size, size, 10, 0.14, '#000', '#6b5f55');
-  speckle(ctx, size, size, 12);
-  return { map: toTex(c), bump: toTex(b, false) };
-}
-
-/** Lattice door panel (木格門): wood frame + square lattice, warm paper behind; returns emissive mask too. */
-export function latticeDoor(size = 512) {
-  const { c, ctx } = canvas(size, size * 2);
-  const { c: e, ctx: ex } = canvas(size, size * 2);
+/** Deep vermilion lacquer over cypress: brush streaks, fine crackle, edge wear (not neon). */
+export function lacquer(size = 512): TexSet {
   const W = size, H = size * 2;
+  const { c, ctx } = canvas(W, H);
+  const { c: h, ctx: hx } = canvas(W, H);
+  ctx.fillStyle = '#86382a'; ctx.fillRect(0, 0, W, H);
+  hx.fillStyle = '#808080'; hx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 160; i++) {
+    const x = rand() * W, w = 1 + rand() * 5;
+    ctx.fillStyle = rand() > 0.5 ? `rgba(50,14,10,${0.03 + rand() * 0.07})` : `rgba(176,98,74,${0.03 + rand() * 0.05})`;
+    ctx.fillRect(x, 0, w, H);
+    hx.fillStyle = `rgba(${rand() > 0.5 ? 255 : 0},${0},${0},0.04)`;
+    hx.fillRect(x, 0, w, H);
+  }
+  blotch(ctx, W, H, 10, 0.16, '#34100a', '#a85a44', 20);
+  // crackle network (龜裂) — short jagged polylines, mostly vertical like aged lacquer on posts
+  for (let i = 0; i < 420; i++) {
+    let x = rand() * W, y = rand() * H;
+    const len = 6 + rand() * 18;
+    ctx.beginPath(); hx.beginPath(); ctx.moveTo(x, y); hx.moveTo(x, y);
+    for (let k = 0; k < len; k++) {
+      x += (rand() - 0.5) * 7; y += (rand() - 0.3) * 9;
+      ctx.lineTo(x, y); hx.lineTo(x, y);
+    }
+    ctx.strokeStyle = `rgba(30,8,5,${0.12 + rand() * 0.18})`; ctx.lineWidth = 0.8;
+    hx.strokeStyle = 'rgba(0,0,0,0.5)'; hx.lineWidth = 1.2;
+    ctx.stroke(); hx.stroke();
+  }
+  // worn patches where the dark ground shows through
+  for (let i = 0; i < 26; i++) {
+    const x = rand() * W, y = rand() * H, r = 4 + rand() * 18;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(46,24,16,0.55)'); g.addColorStop(1, 'rgba(46,24,16,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    const gh = hx.createRadialGradient(x, y, 0, x, y, r);
+    gh.addColorStop(0, 'rgba(0,0,0,0.35)'); gh.addColorStop(1, 'rgba(0,0,0,0)');
+    hx.fillStyle = gh; hx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  speckle(ctx, W, H, 8);
+  speckle(hx, W, H, 10);
+  return {
+    map: canvasTex(c, true),
+    normal: canvasTex(heightToNormal(blur(h, 0.6), 1.6), false),
+    rough: canvasTex(deriveGray(c, -1.4, 0.05), false),
+  };
+}
+
+/** Lattice door panel (木格門): carved frame + 柺子紋-style lattice, paper behind; emissive mask too. */
+export function latticeDoor(size = 512): TexSet {
+  const W = size, H = size * 2;
+  const s = size / 512;
+  const { c, ctx } = canvas(W, H);
+  const { c: e, ctx: ex } = canvas(W, H);
+  const { c: h, ctx: hx } = canvas(W, H);
   ctx.fillStyle = '#3a271b'; ctx.fillRect(0, 0, W, H);
   ex.fillStyle = '#000'; ex.fillRect(0, 0, W, H);
-  const fr = 34;
+  hx.fillStyle = '#b0b0b0'; hx.fillRect(0, 0, W, H);
+  const fr = 34 * s;
   const lx0 = fr, lx1 = W - fr, ly0 = fr, ly1 = H * 0.6;
   ctx.fillStyle = '#d8b884'; ctx.fillRect(lx0, ly0, lx1 - lx0, ly1 - ly0);
   ex.fillStyle = '#fff'; ex.fillRect(lx0, ly0, lx1 - lx0, ly1 - ly0);
-  // lattice bars: square grid with inset double lines
-  ctx.fillStyle = '#3a271b'; ex.fillStyle = '#000';
-  const n = 7, m = 12;
-  for (let i = 0; i <= n; i++) {
-    const x = lx0 + (i / n) * (lx1 - lx0) - 5;
-    ctx.fillRect(x, ly0, 10, ly1 - ly0); ex.fillRect(x, ly0, 10, ly1 - ly0);
+  hx.fillStyle = '#202020'; hx.fillRect(lx0, ly0, lx1 - lx0, ly1 - ly0);
+  const bar = (x: number, y: number, w: number, hh: number) => {
+    ctx.fillStyle = '#3a271b'; ctx.fillRect(x, y, w, hh);
+    ex.fillStyle = '#000'; ex.fillRect(x, y, w, hh);
+    hx.fillStyle = '#ffffff'; hx.fillRect(x, y, w, hh);
+  };
+  const n = 7, m = 12, bw = 9 * s;
+  for (let i = 0; i <= n; i++) bar(lx0 + (i / n) * (lx1 - lx0) - bw / 2, ly0, bw, ly1 - ly0);
+  for (let j = 0; j <= m; j++) bar(lx0, ly0 + (j / m) * (ly1 - ly0) - bw / 2, lx1 - lx0, bw);
+  // small 柺子 hooks inside every other cell
+  const cw = (lx1 - lx0) / n, ch = (ly1 - ly0) / m;
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+    if ((i + j) % 2) continue;
+    const x = lx0 + i * cw, y = ly0 + j * ch;
+    bar(x + cw * 0.25, y + ch * 0.5 - bw * 0.35, cw * 0.5, bw * 0.7);
   }
-  for (let j = 0; j <= m; j++) {
-    const y = ly0 + (j / m) * (ly1 - ly0) - 5;
-    ctx.fillRect(lx0, y, lx1 - lx0, 10); ex.fillRect(lx0, y, lx1 - lx0, 10);
-  }
-  // central medallion frame
+  // central carved medallion ring (open, so the paper glow still reads through)
   const cx = W / 2, cy = (ly0 + ly1) / 2;
-  ctx.strokeStyle = '#3a271b'; ex.strokeStyle = '#000'; ctx.lineWidth = ex.lineWidth = 12;
-  ctx.strokeRect(cx - 70, cy - 90, 140, 180); ex.strokeRect(cx - 70, cy - 90, 140, 180);
-  // lower solid panel with carved recess
-  ctx.fillStyle = '#2f1f15'; ctx.fillRect(fr, ly1 + 24, W - fr * 2, H - ly1 - 24 - fr);
-  ctx.strokeStyle = 'rgba(140,100,60,0.35)'; ctx.lineWidth = 3;
-  ctx.strokeRect(fr + 24, ly1 + 48, W - fr * 2 - 48, H - ly1 - 96 - fr);
-  ctx.strokeRect(fr + 40, ly1 + 64, W - fr * 2 - 80, H - ly1 - 128 - fr);
-  // light grain over all wood
-  for (let i = 0; i < 90; i++) {
+  const rx = 52 * s, ry = 66 * s;
+  ctx.strokeStyle = '#3a271b'; ex.strokeStyle = '#000'; hx.strokeStyle = '#f0f0f0';
+  ctx.lineWidth = ex.lineWidth = hx.lineWidth = 12 * s;
+  for (const g of [ctx, ex, hx]) { g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.stroke(); }
+  ctx.fillStyle = '#3a271b'; ex.fillStyle = '#000'; hx.fillStyle = '#e8e8e8';
+  for (const g of [ctx, ex, hx]) { g.beginPath(); g.arc(cx, cy, 16 * s, 0, Math.PI * 2); g.fill(); }
+  // carved flower in the medallion (simple petals, low relief)
+  for (let p = 0; p < 8; p++) {
+    const a = p / 8 * Math.PI * 2;
+    const px = cx + Math.cos(a) * 30 * s, py = cy + Math.sin(a) * 38 * s;
+    for (const [g, col] of [[hx, '#f4f4f4'], [ctx, '#3a271b'], [ex, '#000']] as const) {
+      g.fillStyle = col; g.beginPath(); g.ellipse(px, py, 11 * s, 4.5 * s, a, 0, Math.PI * 2); g.fill();
+    }
+  }
+  // lower solid panel (裙板) with carved recess frames
+  ctx.fillStyle = '#2f1f15'; ctx.fillRect(fr, ly1 + 24 * s, W - fr * 2, H - ly1 - 24 * s - fr);
+  hx.fillStyle = '#909090'; hx.fillRect(fr, ly1 + 24 * s, W - fr * 2, H - ly1 - 24 * s - fr);
+  for (const [k, v] of [[24, '#5a5a5a'], [40, '#c8c8c8']] as const) {
+    ctx.strokeStyle = 'rgba(140,100,60,0.35)'; ctx.lineWidth = 3 * s;
+    ctx.strokeRect(fr + k * s, ly1 + (24 + k) * s, W - fr * 2 - 2 * k * s, H - ly1 - (48 + 2 * k) * s - fr);
+    hx.strokeStyle = v; hx.lineWidth = 6 * s;
+    hx.strokeRect(fr + k * s, ly1 + (24 + k) * s, W - fr * 2 - 2 * k * s, H - ly1 - (48 + 2 * k) * s - fr);
+  }
+  // grain over wood
+  for (let i = 0; i < 110; i++) {
     ctx.fillStyle = `rgba(10,5,2,${rand() * 0.08})`;
     ctx.fillRect(rand() * W, 0, 1 + rand() * 2, H);
   }
+  blotch(ctx, W, H, 8, 0.1, '#140a05', '#6a4a30', 16);
   speckle(ctx, W, H, 8);
-  const map = toTex(c, true, false);
-  const emis = toTex(e, true, false);
-  return { map, emis };
+  speckle(hx, W, H, 8);
+  return {
+    map: canvasTex(c, true, false),
+    emis: canvasTex(e, true, false),
+    normal: canvasTex(heightToNormal(blur(h, 1.2 * s), 2.4, false), false, false),
+  };
 }
 
-/** Bronze with soft patina (verdigris) mottling. */
-export function bronze(size = 256): TexSet {
+/** Cast bronze: warm brown metal, verdigris in mottled patches, casting pits. */
+export function bronze(size = 512): TexSet {
   const { c, ctx } = canvas(size, size);
-  ctx.fillStyle = '#7d6446'; ctx.fillRect(0, 0, size, size);
-  blotch(ctx, size, size, 12, 0.35, '#3e2f1e', '#9a7c54');
-  blotch(ctx, size, size, 40, 0.18, '#3d5a4a', '#5a4630');
-  speckle(ctx, size, size, 18);
-  return { map: toTex(c), bump: toTex(deriveGray(c, 2.0, 0), false), rough: toTex(deriveGray(c, -1.5, 0.1), false) };
+  const { c: h, ctx: hx } = canvas(size, size);
+  ctx.fillStyle = '#6e5639'; ctx.fillRect(0, 0, size, size);
+  hx.fillStyle = '#808080'; hx.fillRect(0, 0, size, size);
+  blotch(ctx, size, size, 10, 0.4, '#3a2a19', '#94744a');
+  blotch(ctx, size, size, 36, 0.2, '#2e2116', '#87693f');
+  // verdigris (銅綠) blooms
+  for (let i = 0; i < 90; i++) {
+    const x = rand() * size, y = rand() * size, r = 6 + rand() * 34;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const a = 0.12 + rand() * 0.28;
+    g.addColorStop(0, `rgba(84,118,98,${a})`); g.addColorStop(0.6, `rgba(70,100,84,${a * 0.5})`); g.addColorStop(1, 'rgba(70,100,84,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  for (let i = 0; i < 1400; i++) {
+    const x = rand() * size, y = rand() * size, r = 0.6 + rand() * 1.8;
+    hx.fillStyle = 'rgba(0,0,0,0.5)'; hx.beginPath(); hx.arc(x, y, r, 0, Math.PI * 2); hx.fill();
+    ctx.fillStyle = 'rgba(30,22,14,0.25)'; ctx.beginPath(); ctx.arc(x, y, r * 0.8, 0, Math.PI * 2); ctx.fill();
+  }
+  blotch(hx, size, size, 24, 0.25);
+  speckle(ctx, size, size, 12);
+  return {
+    map: canvasTex(c, true),
+    normal: canvasTex(heightToNormal(blur(h, 0.8), 2.2), false),
+    rough: canvasTex(deriveGray(c, -1.6, 0.12), false),
+  };
 }
 
-/** Rough grey-brown masonry blocks for walls/plinths (2m x 2m per repeat). */
-export function masonry(size = 512): TexSet {
-  const { c, ctx } = canvas(size, size);
-  const { c: b, ctx: bx } = canvas(size, size);
-  ctx.fillStyle = '#4a433c'; ctx.fillRect(0, 0, size, size);
-  bx.fillStyle = '#000'; bx.fillRect(0, 0, size, size);
-  const rows = 6, rh = size / rows;
-  for (let r = 0; r < rows; r++) {
-    const off = (r % 2) * rh;
-    for (let s = -1; s < 5; s++) {
-      const x = s * rh * 2 + off, y = r * rh;
-      const t = 0.85 + rand() * 0.2;
-      ctx.fillStyle = `rgb(${120 * t | 0},${110 * t | 0},${100 * t | 0})`;
-      ctx.fillRect(x + 2, y + 2, rh * 2 - 4, rh - 4);
-      const v = 190 + rand() * 50 | 0;
-      bx.fillStyle = `rgb(${v},${v},${v})`; bx.fillRect(x + 2, y + 2, rh * 2 - 4, rh - 4);
+/** Thunder-meander (雷紋) + cloud band in relief — height only, used as the censer belly band normal. */
+export function reliefBand(w = 1024, hgt = 128): TexSet {
+  const { c: h, ctx: hx } = canvas(w, hgt);
+  const { c, ctx } = canvas(w, hgt);
+  hx.fillStyle = '#404040'; hx.fillRect(0, 0, w, hgt);
+  ctx.fillStyle = '#6e5639'; ctx.fillRect(0, 0, w, hgt);
+  hx.strokeStyle = '#e8e8e8'; ctx.strokeStyle = '#a58758';
+  hx.lineWidth = 5; ctx.lineWidth = 2;
+  // border fillets
+  for (const y of [8, hgt - 8]) {
+    hx.beginPath(); hx.moveTo(0, y); hx.lineTo(w, y); hx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+  // square spirals
+  const cell = hgt - 28, n = Math.round(w / cell);
+  const cw = w / n;
+  for (let i = 0; i < n; i++) {
+    const x0 = i * cw + 4, y0 = 16, s = cell - 6;
+    const pts: [number, number][] = [];
+    let l = x0, t = y0, r = x0 + s, b = y0 + s;
+    const step = s / 7;
+    for (let k = 0; k < 3; k++) {
+      pts.push([l, b], [l, t], [r, t], [r, b - step], [l + step, b - step]);
+      l += step; t += step; r -= step; b -= step * 2;
+      if (r - l < step) break;
+    }
+    for (const g of [hx, ctx]) {
+      g.beginPath();
+      pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.stroke();
     }
   }
-  blotch(ctx, size, size, 20, 0.14, '#1d1a16', '#a09484');
-  speckle(ctx, size, size, 22);
-  speckle(bx, size, size, 40);
-  return { map: toTex(c), bump: toTex(b, false) };
+  speckle(hx, w, hgt, 14);
+  blotch(ctx, w, hgt, 32, 0.25, '#3d5a4a', '#5a4630', 4);
+  return { map: canvasTex(c, true), normal: canvasTex(heightToNormal(blur(h, 1.4), 3.0), false) };
 }
 
-/** Plaque (匾額) with gilt characters on dark wood. */
-export function plaque(text: string, w = 1024, h = 320) {
+/** Gilt woodcarving (金箔木雕): scrolling clouds & tendrils, gold on high relief, dark lacquer in recesses. */
+export function giltCarving(size = 512): TexSet {
+  const { c: h, ctx: hx } = canvas(size, size);
+  hx.fillStyle = '#202020'; hx.fillRect(0, 0, size, size);
+  const scroll = (x: number, y: number, r: number, turns: number, dir: number, width: number) => {
+    hx.lineWidth = width; hx.lineCap = 'round';
+    hx.strokeStyle = '#f0f0f0';
+    hx.beginPath();
+    const n = 40;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const a = dir * t * turns * Math.PI * 2;
+      const rr = r * (1 - t * 0.85);
+      const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr;
+      if (i === 0) hx.moveTo(px, py); else hx.lineTo(px, py);
+    }
+    hx.stroke();
+  };
+  // draw with wraparound so the pattern tiles
+  for (let i = 0; i < 46; i++) {
+    const x = rand() * size, y = rand() * size, r = 14 + rand() * 30;
+    const dir = rand() > 0.5 ? 1 : -1;
+    for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
+      scroll(x + ox, y + oy, r, 1.2 + rand() * 0.4, dir, 3 + r * 0.16);
+    }
+  }
+  // leaf tendrils
+  for (let i = 0; i < 60; i++) {
+    const x = rand() * size, y = rand() * size, a = rand() * Math.PI * 2, l = 10 + rand() * 18;
+    hx.fillStyle = '#d8d8d8';
+    hx.beginPath(); hx.ellipse(x, y, l, l * 0.32, a, 0, Math.PI * 2); hx.fill();
+  }
+  const hb = blur(h, 2.2);
+  // colour: gold on raised relief, red-brown lacquer showing in recesses
+  const { c, ctx } = canvas(size, size);
+  const hd = hb.getContext('2d')!.getImageData(0, 0, size, size).data;
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  const lo = [62, 26, 16], hi = [176, 136, 74];
+  for (let i = 0; i < size * size; i++) {
+    const v = hd[i * 4] / 255;
+    const t = Math.min(1, Math.max(0, (v - 0.12) / 0.45));
+    for (let k = 0; k < 3; k++) d[i * 4 + k] = lo[k] + (hi[k] - lo[k]) * t;
+    d[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  blotch(ctx, size, size, 12, 0.18, '#2a1a0e', '#c9a463');
+  speckle(ctx, size, size, 14);
+  return {
+    map: canvasTex(c, true),
+    normal: canvasTex(heightToNormal(hb, 4.0), false),
+    rough: canvasTex(deriveGray(c, -1.2, 0.0), false),
+  };
+}
+
+/** Embroidered altar skirt (桌裙): deep red silk, gold couched borders, cloud corners, four characters. */
+export function tableSkirt(text = '合境平安', W = 1024, H = 384): TexSet {
+  const { c, ctx } = canvas(W, H);
+  const { c: h, ctx: hx } = canvas(W, H);
+  const silk = ctx.createLinearGradient(0, 0, 0, H);
+  silk.addColorStop(0, '#6a1c14'); silk.addColorStop(1, '#4e140f');
+  ctx.fillStyle = silk; ctx.fillRect(0, 0, W, H);
+  hx.fillStyle = '#606060'; hx.fillRect(0, 0, W, H);
+  // satin weave sheen
+  for (let y = 0; y < H; y += 2) { ctx.fillStyle = `rgba(255,200,170,${0.012 + rand() * 0.012})`; ctx.fillRect(0, y, W, 1); }
+  const gold = '#b8924f', goldD = '#7c5c2c';
+  const couched = (path: () => void, width: number) => {
+    ctx.strokeStyle = goldD; ctx.lineWidth = width + 2; path(); ctx.stroke();
+    ctx.strokeStyle = gold; ctx.lineWidth = width; path(); ctx.stroke();
+    hx.strokeStyle = '#ffffff'; hx.lineWidth = width + 1; path(); hx.stroke();
+  };
+  // top valance band with scallops (桌楣)
+  ctx.fillStyle = '#3e2418'; ctx.fillRect(0, 0, W, H * 0.2);
+  hx.fillStyle = '#909090'; hx.fillRect(0, 0, W, H * 0.2);
+  const sc = 16;
+  for (let i = 0; i < sc; i++) {
+    const x = (i + 0.5) * W / sc, y = H * 0.2;
+    ctx.fillStyle = '#3e2418'; ctx.beginPath(); ctx.arc(x, y, W / sc / 2, 0, Math.PI); ctx.fill();
+    hx.fillStyle = '#909090'; hx.beginPath(); hx.arc(x, y, W / sc / 2, 0, Math.PI); hx.fill();
+    const p = () => { ctx.beginPath(); ctx.arc(x, y, W / sc / 2 - 4, 0, Math.PI); hx.beginPath(); hx.arc(x, y, W / sc / 2 - 4, 0, Math.PI); };
+    ctx.strokeStyle = gold; ctx.lineWidth = 3; hx.strokeStyle = '#fff'; hx.lineWidth = 4; p(); ctx.stroke(); hx.stroke();
+  }
+  // band of small circles (pearls) along the valance
+  for (let i = 0; i < 48; i++) {
+    const x = (i + 0.5) * W / 48, y = H * 0.1;
+    ctx.fillStyle = gold; ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+    hx.fillStyle = '#fff'; hx.beginPath(); hx.arc(x, y, 6, 0, Math.PI * 2); hx.fill();
+  }
+  // main field frame
+  const fx0 = 30, fy0 = H * 0.32, fx1 = W - 30, fy1 = H - 26;
+  couched(() => { ctx.beginPath(); ctx.rect(fx0, fy0, fx1 - fx0, fy1 - fy0); hx.beginPath(); hx.rect(fx0, fy0, fx1 - fx0, fy1 - fy0); }, 4);
+  couched(() => { ctx.beginPath(); ctx.rect(fx0 + 12, fy0 + 12, fx1 - fx0 - 24, fy1 - fy0 - 24); hx.beginPath(); hx.rect(fx0 + 12, fy0 + 12, fx1 - fx0 - 24, fy1 - fy0 - 24); }, 2);
+  // cloud scrolls in the field corners and between characters
+  const cloud = (x: number, y: number, s: number, flip: number) => {
+    couched(() => {
+      for (const g of [ctx, hx]) {
+        g.beginPath();
+        g.arc(x, y, s, Math.PI * 0.2, Math.PI * 1.9);
+        g.moveTo(x + flip * s * 1.2 + s * 0.7, y);
+        g.arc(x + flip * s * 1.2, y, s * 0.7, 0, Math.PI * 1.7);
+        g.moveTo(x - flip * s * 0.9 + s * 0.5, y + s * 0.8);
+        g.arc(x - flip * s * 0.9, y + s * 0.8, s * 0.5, 0, Math.PI * 1.8);
+      }
+    }, 3);
+  };
+  const midY = (fy0 + fy1) / 2;
+  cloud(fx0 + 70, fy0 + 52, 18, 1); cloud(fx1 - 70, fy0 + 52, 18, -1);
+  cloud(fx0 + 70, fy1 - 60, 14, 1); cloud(fx1 - 70, fy1 - 60, 14, -1);
+  // characters in roundels
+  const chars = [...text];
+  const span = (fx1 - fx0) * 0.62, x0 = W / 2 - span / 2;
+  chars.forEach((ch, i) => {
+    const x = x0 + span * (i + 0.5) / chars.length;
+    const r = Math.min(54, (fy1 - fy0) * 0.36);
+    couched(() => { ctx.beginPath(); ctx.arc(x, midY, r, 0, Math.PI * 2); hx.beginPath(); hx.arc(x, midY, r, 0, Math.PI * 2); }, 3);
+    ctx.font = `700 ${r * 1.25}px ${BRUSH_FONT}`; hx.font = ctx.font;
+    ctx.textAlign = hx.textAlign = 'center'; ctx.textBaseline = hx.textBaseline = 'middle';
+    ctx.fillStyle = goldD; ctx.fillText(ch, x + 1.5, midY + 3.5);
+    ctx.fillStyle = gold; ctx.fillText(ch, x, midY + 2);
+    hx.fillStyle = '#ffffff'; hx.fillText(ch, x, midY + 2);
+  });
+  // gold thread texture: fine diagonal satin stitches modulating height in gold areas
+  const hd = hx.getImageData(0, 0, W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = (y * W + x) * 4;
+    if (hd.data[k] > 200) { const s = ((x + y) % 4) < 2 ? 0 : -50; hd.data[k] += s; hd.data[k + 1] += s; hd.data[k + 2] += s; }
+  }
+  hx.putImageData(hd, 0, 0);
+  blotch(ctx, W, H, 24, 0.1, '#1a0604', '#8a3a2a', 9);
+  speckle(ctx, W, H, 7);
+  return {
+    map: canvasTex(c, true, false),
+    normal: canvasTex(heightToNormal(blur(h, 0.7), 2.0, false), false, false),
+    rough: canvasTex(deriveGray(c, -1.5, 0.15), false, false),
+  };
+}
+
+/**
+ * Aged mineral-pigment beam painting (樑枋彩繪): 箍頭 bands at both ends, 包巾 cloth-wrap triangles,
+ * 堵仁 centre panel with a faded ink landscape. One painting spans u ∈ [0,1] of the beam front.
+ */
+export function beamPainting(W = 2048, H = 256): TexSet {
+  const { c, ctx } = canvas(W, H);
+  const { c: h, ctx: hx } = canvas(W, H);
+  const indigo = '#2f4256', ochre = '#8a4a2c', gold = '#a88a52', green = '#4f6a58', cream = '#cfc2a2', ink = '#2a2420';
+  ctx.fillStyle = indigo; ctx.fillRect(0, 0, W, H);
+  hx.fillStyle = '#808080'; hx.fillRect(0, 0, W, H);
+  // outer gold fillets
+  ctx.fillStyle = gold; ctx.fillRect(0, 0, W, 10); ctx.fillRect(0, H - 10, W, 10);
+  hx.fillStyle = '#c0c0c0'; hx.fillRect(0, 0, W, 10); hx.fillRect(0, H - 10, W, 10);
+  for (const side of [0, 1]) {
+    const flip = (x: number) => (side ? W - x : x);
+    const rect = (xa: number, xb: number, col: string) => { const a = flip(xa), b = flip(xb); ctx.fillStyle = col; ctx.fillRect(Math.min(a, b), 10, Math.abs(b - a), H - 20); };
+    // 箍頭: stacked bands
+    rect(0, 60, green); rect(60, 72, gold); rect(72, 120, ochre); rect(120, 130, gold); rect(130, 190, indigo);
+    hx.fillStyle = '#a0a0a0';
+    for (const xx of [60, 120]) hx.fillRect(Math.min(flip(xx), flip(xx + 12)), 10, 12, H - 20);
+    // 包巾: triangles pointing to the centre, filled with a key-fret
+    const bx0 = 200, bx1 = 520;
+    ctx.fillStyle = ochre;
+    ctx.beginPath(); ctx.moveTo(flip(bx0), 10); ctx.lineTo(flip(bx1), H / 2); ctx.lineTo(flip(bx0), H - 10); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = gold; ctx.lineWidth = 6; ctx.stroke();
+    hx.strokeStyle = '#d0d0d0'; hx.lineWidth = 8;
+    hx.beginPath(); hx.moveTo(flip(bx0), 10); hx.lineTo(flip(bx1), H / 2); hx.lineTo(flip(bx0), H - 10); hx.stroke();
+    ctx.strokeStyle = 'rgba(200,170,110,0.5)'; ctx.lineWidth = 3;
+    for (let k = 0; k < 6; k++) {
+      const x = bx0 + 18 + k * 40, y0 = H / 2 - (1 - k / 7) * 80, y1 = H / 2 + (1 - k / 7) * 80;
+      ctx.beginPath(); ctx.moveTo(flip(x), y0); ctx.lineTo(flip(x + 18), y0); ctx.lineTo(flip(x + 18), y1); ctx.lineTo(flip(x), y1); ctx.stroke();
+    }
+    // floral roundel inside the ochre
+    ctx.fillStyle = green; ctx.beginPath(); ctx.arc(flip(260), H / 2, 34, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = gold; ctx.lineWidth = 3; ctx.stroke();
+    for (let p = 0; p < 6; p++) { const a = p / 6 * Math.PI * 2; ctx.fillStyle = cream; ctx.beginPath(); ctx.ellipse(flip(260) + Math.cos(a) * 16, H / 2 + Math.sin(a) * 16, 10, 5, a, 0, Math.PI * 2); ctx.fill(); }
+  }
+  // 堵仁 centre panel: cream ground, faded ink landscape
+  const px0 = 640, px1 = W - 640;
+  ctx.fillStyle = cream; ctx.fillRect(px0, 26, px1 - px0, H - 52);
+  ctx.strokeStyle = gold; ctx.lineWidth = 6; ctx.strokeRect(px0, 26, px1 - px0, H - 52);
+  hx.strokeStyle = '#d0d0d0'; hx.lineWidth = 8; hx.strokeRect(px0, 26, px1 - px0, H - 52);
+  ctx.save(); ctx.beginPath(); ctx.rect(px0 + 6, 32, px1 - px0 - 12, H - 64); ctx.clip();
+  for (let m = 0; m < 3; m++) {
+    ctx.fillStyle = `rgba(42,36,32,${0.12 + m * 0.1})`;
+    ctx.beginPath(); ctx.moveTo(px0, H - 32);
+    let y = H - 70 - m * 10;
+    for (let x = px0; x <= px1; x += 14) { y += (rand() - 0.5) * 22; y = Math.min(H - 40, Math.max(50, y)); ctx.lineTo(x, y + m * 20); }
+    ctx.lineTo(px1, H - 32); ctx.closePath(); ctx.fill();
+  }
+  // a tiny boat and pavilion, ink only
+  ctx.strokeStyle = ink; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(px0 + 300, H - 58); ctx.quadraticCurveTo(px0 + 330, H - 48, px0 + 360, H - 58); ctx.stroke();
+  ctx.fillStyle = ink; ctx.fillRect(px1 - 220, H - 120, 4, 40); ctx.fillRect(px1 - 190, H - 120, 4, 40);
+  ctx.beginPath(); ctx.moveTo(px1 - 236, H - 118); ctx.quadraticCurveTo(px1 - 205, H - 142, px1 - 172, H - 118); ctx.fill();
+  ctx.restore();
+  // age: fading, dust, flaking
+  blotch(ctx, W, H, 64, 0.22, '#1a1612', '#d8ccb0', 8);
+  for (let i = 0; i < 260; i++) {
+    const x = rand() * W, y = rand() * H, r = 1 + rand() * 4;
+    ctx.fillStyle = `rgba(60,40,28,${0.2 + rand() * 0.3})`; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    hx.fillStyle = 'rgba(0,0,0,0.5)'; hx.beginPath(); hx.arc(x, y, r, 0, Math.PI * 2); hx.fill();
+  }
+  // desaturate ~30% so pigments read as old mineral colour, not print
+  const img = ctx.getImageData(0, 0, W, H);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const l = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+    d[i] = d[i] * 0.7 + l * 0.3; d[i + 1] = d[i + 1] * 0.7 + l * 0.3; d[i + 2] = d[i + 2] * 0.7 + l * 0.3;
+  }
+  ctx.putImageData(img, 0, 0);
+  speckle(ctx, W, H, 10);
+  return {
+    map: canvasTex(c, true, false),
+    normal: canvasTex(heightToNormal(blur(h, 1.0), 1.6, false), false, false),
+    rough: canvasTex(deriveGray(c, -0.8, 0.25), false, false),
+  };
+}
+
+/** Column couplet board (楹聯): black lacquer, raised gold characters, written top→bottom. */
+export function couplet(text: string, W = 160, H = 1280): TexSet {
+  const { c, ctx } = canvas(W, H);
+  const { c: h, ctx: hx } = canvas(W, H);
+  ctx.fillStyle = '#17110d'; ctx.fillRect(0, 0, W, H);
+  hx.fillStyle = '#707070'; hx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#7a5f36'; ctx.lineWidth = 6; ctx.strokeRect(6, 6, W - 12, H - 12);
+  hx.strokeStyle = '#d0d0d0'; hx.lineWidth = 8; hx.strokeRect(6, 6, W - 12, H - 12);
+  const chars = [...text];
+  const step = (H - 80) / chars.length;
+  ctx.textAlign = hx.textAlign = 'center'; ctx.textBaseline = hx.textBaseline = 'middle';
+  ctx.font = hx.font = `700 ${Math.min(W * 0.72, step * 0.86)}px ${BRUSH_FONT}`;
+  chars.forEach((ch, i) => {
+    const y = 40 + step * (i + 0.5);
+    ctx.fillStyle = '#5e4524'; ctx.fillText(ch, W / 2 + 2, y + 3);
+    ctx.fillStyle = '#bf9c5c'; ctx.fillText(ch, W / 2, y);
+    hx.fillStyle = '#ffffff'; hx.fillText(ch, W / 2, y);
+  });
+  blotch(ctx, W, H, 6, 0.14, '#000', '#6b5a40', 40);
+  speckle(ctx, W, H, 8);
+  return { map: canvasTex(c, true, false), normal: canvasTex(heightToNormal(blur(h, 1.1), 2.6, false), false, false) };
+}
+
+/**
+ * Paper lantern skin (燈籠紙): u wraps around, v runs bottom→top. Horizontal bamboo hoops,
+ * warm red paper, one calligraphy column on each side. The emissive map lets the hoops & ink block light.
+ */
+export function lanternSkin(text: string, W = 512, H = 512): TexSet {
+  const { c, ctx } = canvas(W, H);
+  const { c: e, ctx: ex } = canvas(W, H);
+  const { c: h, ctx: hx } = canvas(W, H);
+  ctx.fillStyle = '#a5321f'; ctx.fillRect(0, 0, W, H);
+  // paper fibres
+  blotch(ctx, W, H, 32, 0.12, '#6a1a10', '#c8503a');
+  for (let i = 0; i < 500; i++) { ctx.strokeStyle = `rgba(255,190,150,${rand() * 0.06})`; ctx.lineWidth = 0.6; const x = rand() * W, y = rand() * H; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rand() - 0.5) * 30, y + (rand() - 0.5) * 6); ctx.stroke(); }
+  const eg = ex.createLinearGradient(0, 0, 0, H);
+  eg.addColorStop(0, '#3a1208'); eg.addColorStop(0.18, '#c8603a'); eg.addColorStop(0.5, '#ffd0a0'); eg.addColorStop(0.82, '#c8603a'); eg.addColorStop(1, '#3a1208');
+  ex.fillStyle = eg; ex.fillRect(0, 0, W, H);
+  hx.fillStyle = '#808080'; hx.fillRect(0, 0, W, H);
+  // bamboo hoops
+  const hoops = 14;
+  for (let i = 1; i < hoops; i++) {
+    const y = i / hoops * H;
+    ctx.fillStyle = 'rgba(60,14,8,0.4)'; ctx.fillRect(0, y - 1.5, W, 3);
+    ex.fillStyle = 'rgba(0,0,0,0.45)'; ex.fillRect(0, y - 2, W, 4);
+    hx.fillStyle = '#e0e0e0'; hx.fillRect(0, y - 2.5, W, 5);
+  }
+  // calligraphy columns at u = 0.25 and 0.75 (front & back)
+  const chars = [...text];
+  const step = H * 0.5 / chars.length;
+  ctx.textAlign = ex.textAlign = 'center'; ctx.textBaseline = ex.textBaseline = 'middle';
+  ctx.font = ex.font = `700 ${step * 0.95}px ${BRUSH_FONT}`;
+  for (const u of [0.25, 0.75]) {
+    chars.forEach((ch, i) => {
+      // canvas y down = texture v down → first char on top
+      const y = H * 0.25 + step * (i + 0.5);
+      ctx.save(); ctx.translate(u * W, y); ctx.scale(0.62, 1); // compensate for lathe u stretch around the belly
+      ctx.fillStyle = 'rgba(22,12,8,0.92)'; ctx.fillText(ch, 0, 0); ctx.restore();
+      ex.save(); ex.translate(u * W, y); ex.scale(0.62, 1);
+      ex.fillStyle = 'rgba(0,0,0,0.88)'; ex.fillText(ch, 0, 0); ex.restore();
+    });
+  }
+  speckle(ctx, W, H, 6);
+  return { map: canvasTex(c, true), emis: canvasTex(e, true), normal: canvasTex(heightToNormal(blur(h, 1.0), 1.4), false) };
+}
+
+/** Plaque (匾額): carved frame, raised gilt characters on dark wood. */
+export function plaque(text: string, w = 1024, h = 320): TexSet {
   const { c, ctx } = canvas(w, h);
+  const { c: hc, ctx: hx } = canvas(w, h);
   ctx.fillStyle = '#21160f'; ctx.fillRect(0, 0, w, h);
+  hx.fillStyle = '#606060'; hx.fillRect(0, 0, w, h);
   ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 14; ctx.strokeRect(18, 18, w - 36, h - 36);
   ctx.strokeStyle = 'rgba(138,106,58,0.5)'; ctx.lineWidth = 3; ctx.strokeRect(44, 44, w - 88, h - 88);
-  ctx.fillStyle = '#c9a463';
-  ctx.font = `${h * 0.56}px "LXGW WenKai TC", "Noto Serif TC", "Noto Serif CJK TC", serif`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  hx.strokeStyle = '#ffffff'; hx.lineWidth = 18; hx.strokeRect(18, 18, w - 36, h - 36);
+  hx.strokeStyle = '#a0a0a0'; hx.lineWidth = 4; hx.strokeRect(44, 44, w - 88, h - 88);
+  ctx.font = hx.font = `${h * 0.56}px ${BRUSH_FONT}`;
+  ctx.textAlign = hx.textAlign = 'center'; ctx.textBaseline = hx.textBaseline = 'middle';
   const chars = [...text];
   const step = (w - 200) / chars.length;
-  chars.forEach((ch, i) => ctx.fillText(ch, 100 + step * (i + 0.5), h * 0.53));
+  chars.forEach((ch, i) => {
+    const x = 100 + step * (i + 0.5);
+    ctx.fillStyle = '#5a4222'; ctx.fillText(ch, x + 3, h * 0.53 + 4);
+    ctx.fillStyle = '#c9a463'; ctx.fillText(ch, x, h * 0.53);
+    hx.fillStyle = '#ffffff'; hx.fillText(ch, x, h * 0.53);
+  });
+  for (let i = 0; i < 60; i++) { ctx.fillStyle = `rgba(10,5,2,${rand() * 0.1})`; ctx.fillRect(0, rand() * h, w, 1 + rand() * 2); }
   speckle(ctx, w, h, 10);
-  return toTex(c, true, false);
+  return { map: canvasTex(c, true, false), normal: canvasTex(heightToNormal(blur(hc, 1.5), 2.6, false), false, false) };
 }
 
 /** Exterior ground: dark compacted earth + gravel. */
@@ -267,36 +587,31 @@ export function earth(size = 512): TexSet {
   ctx.fillStyle = '#7a7266'; ctx.fillRect(0, 0, size, size);
   blotch(ctx, size, size, 16, 0.22, '#4a443a', '#8f877a');
   blotch(ctx, size, size, 64, 0.14, '#4a443a', '#9a9284');
+  for (let i = 0; i < 2600; i++) {
+    const x = rand() * size, y = rand() * size, r = 0.6 + rand() * 2;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(40,36,30,0.35)' : 'rgba(170,162,148,0.35)';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
   speckle(ctx, size, size, 30);
-  return { map: toTex(c), bump: toTex(deriveGray(c, 2, 0), false) };
+  return { map: canvasTex(c, true), normal: canvasTex(heightToNormal(c, 2.0), false) };
 }
 
-/** Red lantern skin: vertical ribs + darker top/bottom falloff. */
-export function lanternSkin(size = 256) {
-  const { c, ctx } = canvas(size, size);
-  const g = ctx.createLinearGradient(0, 0, 0, size);
-  g.addColorStop(0, '#5a1a10'); g.addColorStop(0.25, '#b0402a'); g.addColorStop(0.5, '#c04a30');
-  g.addColorStop(0.75, '#b0402a'); g.addColorStop(1, '#5a1a10');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 16; i++) {
-    ctx.fillStyle = 'rgba(40,8,4,0.35)';
-    ctx.fillRect(i * size / 16, 0, 2, size);
+/** Silk shrine backdrop (神龕內帳): dark red brocade with faint gold diaper pattern & soft folds. */
+export function shrineSilk(W = 512, H = 640): TexSet {
+  const { c, ctx } = canvas(W, H);
+  const { c: h, ctx: hx } = canvas(W, H);
+  ctx.fillStyle = '#4a1610'; ctx.fillRect(0, 0, W, H);
+  hx.fillStyle = '#808080'; hx.fillRect(0, 0, W, H);
+  for (let x = 0; x < W; x++) {
+    const f = Math.sin(x / W * Math.PI * 9) * 0.5 + Math.sin(x / W * Math.PI * 23 + 1) * 0.2;
+    ctx.fillStyle = `rgba(${f > 0 ? '255,170,120' : '0,0,0'},${Math.abs(f) * 0.08})`; ctx.fillRect(x, 0, 1, H);
+    const v = 128 + f * 90; hx.fillStyle = `rgb(${v},${v},${v})`; hx.fillRect(x, 0, 1, H);
   }
-  speckle(ctx, size, size, 6);
-  return toTex(c, true, true);
-}
-
-/** Illuminated silk shrine curtain (神帳): soft warm glow from below, vertical folds. */
-export function silkGlow(w = 256, h = 320) {
-  const { c, ctx } = canvas(w, h);
-  const g = ctx.createRadialGradient(w / 2, h * 0.85, 10, w / 2, h * 0.7, h * 0.8);
-  g.addColorStop(0, '#f2c27a'); g.addColorStop(0.45, '#9a5a2c'); g.addColorStop(1, '#1e120a');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-  for (let x = 0; x < w; x += 6) {
-    const a = 0.08 + 0.1 * Math.abs(Math.sin(x * 0.11));
-    ctx.fillStyle = `rgba(20,10,4,${a})`; ctx.fillRect(x, 0, 3, h);
+  // gold diaper (卍-free lozenges, restrained)
+  ctx.strokeStyle = 'rgba(190,150,90,0.22)'; ctx.lineWidth = 1.5;
+  for (let y = 0; y < H; y += 40) for (let x = (y / 40) % 2 ? 20 : 0; x < W; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.lineTo(x + 9, y); ctx.lineTo(x, y + 9); ctx.lineTo(x - 9, y); ctx.closePath(); ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(200,160,90,0.5)'; ctx.lineWidth = 6; ctx.strokeRect(10, 10, w - 20, h - 20);
-  speckle(ctx, w, h, 6);
-  return toTex(c, true, false);
+  speckle(ctx, W, H, 6);
+  return { map: canvasTex(c, true, false), normal: canvasTex(heightToNormal(h, 1.2, false), false, false) };
 }

@@ -17,6 +17,7 @@ export interface Mood {
   warmth: number; vignette: number;
   smoke: THREE.Color;
   hills: THREE.Color;
+  env: number;            // image-based reflection strength (metals, lacquer sheen)
 }
 
 const c = (h: string) => new THREE.Color(h);
@@ -29,7 +30,7 @@ export const MOODS: Record<string, Mood> = {
     hemiSky: c('#f4efe6'), hemiGround: c('#d8cfc0'), hemiIntensity: 1.25,
     lantern: 0, lanternLight: 0, interior: 0, doorGlow: 0,
     exposure: 1.0, toneMix: 0, warmth: 0, vignette: 0.12,
-    smoke: c('#d9d4cc'), hills: c('#ebe4d6'),
+    smoke: c('#d9d4cc'), hills: c('#ebe4d6'), env: 0.0,
   },
   dusk: {
     skyTop: c('#3e4a63'), skyHorizon: c('#d39a6a'), skyBottom: c('#5a4a44'), sunGlow: 0.5,
@@ -38,7 +39,7 @@ export const MOODS: Record<string, Mood> = {
     hemiSky: c('#a3aec8'), hemiGround: c('#6e5a48'), hemiIntensity: 1.7,
     lantern: 0.85, lanternLight: 3.0, interior: 7, doorGlow: 0.35,
     exposure: 1.15, toneMix: 1, warmth: 0.03, vignette: 0.28,
-    smoke: c('#b9b2ad'), hills: c('#4a4a58'),
+    smoke: c('#b9b2ad'), hills: c('#4a4a58'), env: 0.32,
   },
   bluehour: {
     skyTop: c('#1f2a44'), skyHorizon: c('#8a6f74'), skyBottom: c('#30303a'), sunGlow: 0.22,
@@ -47,7 +48,7 @@ export const MOODS: Record<string, Mood> = {
     hemiSky: c('#7c88b0'), hemiGround: c('#4a3e38'), hemiIntensity: 1.45,
     lantern: 1.2, lanternLight: 4.5, interior: 10, doorGlow: 0.8,
     exposure: 1.25, toneMix: 1, warmth: 0.02, vignette: 0.32,
-    smoke: c('#a6a4ad'), hills: c('#2c3242'),
+    smoke: c('#a6a4ad'), hills: c('#2c3242'), env: 0.2,
   },
   night: {
     skyTop: c('#111a30'), skyHorizon: c('#3c4560'), skyBottom: c('#1c1f2a'), sunGlow: 0.0,
@@ -56,7 +57,7 @@ export const MOODS: Record<string, Mood> = {
     hemiSky: c('#6a7aaa'), hemiGround: c('#43392f'), hemiIntensity: 1.8,
     lantern: 1.3, lanternLight: 5.5, interior: 11, doorGlow: 1.0,
     exposure: 1.4, toneMix: 1, warmth: 0.0, vignette: 0.36,
-    smoke: c('#8e8c96'), hills: c('#1a1e2a'),
+    smoke: c('#8e8c96'), hills: c('#1a1e2a'), env: 0.14,
   },
 };
 

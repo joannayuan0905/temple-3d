@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as T from './textures';
+import { pbr, retile, type PbrSet } from './pbr';
 
 // ---------------------------------------------------------------------------
 // Shared intro uniforms (origami-clay-fold): one set drives every patched material.
@@ -128,11 +129,13 @@ export function makeEdgeMat() {
 }
 
 // ---------------------------------------------------------------------------
-// Palette (museum-maquette restraint)
+// Palette (museum-maquette restraint) — every architectural surface is multi-channel PBR:
+// colour + normal + roughness (+ AO from the Poly Haven ARM maps where the UVs allow).
 // ---------------------------------------------------------------------------
 export interface Mats {
   stone: THREE.MeshStandardMaterial;
   stoneStep: THREE.MeshStandardMaterial;
+  granite: THREE.MeshStandardMaterial;
   wood: THREE.MeshStandardMaterial;
   woodLight: THREE.MeshStandardMaterial;
   vermilion: THREE.MeshStandardMaterial;
@@ -142,16 +145,27 @@ export interface Mats {
   masonry: THREE.MeshStandardMaterial;
   door: THREE.MeshStandardMaterial;
   bronze: THREE.MeshStandardMaterial;
+  bronzeBand: THREE.MeshStandardMaterial;
   plinth: THREE.MeshStandardMaterial;
   earth: THREE.MeshStandardMaterial;
   courtGround: THREE.MeshStandardMaterial;
   interiorFloor: THREE.MeshStandardMaterial;
   gilt: THREE.MeshStandardMaterial;
+  giltCarve: THREE.MeshStandardMaterial;
   niche: THREE.MeshStandardMaterial;
+  silk: THREE.MeshStandardMaterial;
   cloth: THREE.MeshStandardMaterial;
+  skirt: THREE.MeshStandardMaterial;
+  cushion: THREE.MeshStandardMaterial;
   candle: THREE.MeshStandardMaterial;
-  lantern: THREE.MeshStandardMaterial;
+  candleWax: THREE.MeshStandardMaterial;
+  ash: THREE.MeshStandardMaterial;
+  paintedBeam: THREE.MeshStandardMaterial;
+  coupletA: THREE.MeshStandardMaterial;
+  coupletB: THREE.MeshStandardMaterial;
+  lantern: THREE.MeshStandardMaterial[];
   lanternCap: THREE.MeshStandardMaterial;
+  tassel: THREE.MeshStandardMaterial;
   plaqueHall: THREE.MeshStandardMaterial;
   plaqueGate: THREE.MeshStandardMaterial;
   bark: THREE.MeshStandardMaterial;
@@ -161,54 +175,86 @@ export interface Mats {
   edge: THREE.ShaderMaterial;
 }
 
+export const LANTERN_TEXTS = ['平安', '清淨', '靜心'];
+
 export function createMaterials(mobile: boolean): Mats {
-  const tsize = mobile ? 512 : 1024;
-  const st = T.stoneTiles(tsize);
-  const wd = T.woodGrain('#3d2b1f', mobile ? 256 : 512);
-  const wl = T.woodGrain('#5a3f2e', mobile ? 256 : 512);
-  const lq = T.lacquer();
-  const rf = T.roofTiles(mobile ? 256 : 512);
-  const ms = T.masonry(mobile ? 256 : 512);
-  const br = T.bronze();
-  const ea = T.earth(mobile ? 256 : 512);
-  const door = T.latticeDoor(mobile ? 256 : 512);
-
+  const ts = mobile ? 256 : 512;
   const std = (p: THREE.MeshStandardMaterialParameters, o?: PatchOpts) => patchIntroMat(new THREE.MeshStandardMaterial(p), o);
+  /** spread a PbrSet into material params: ARM drives both AO and roughness */
+  const P = (s: PbrSet, normalScale = 1, ao = 1) => ({
+    map: s.map, normalMap: s.normalMap, normalScale: new THREE.Vector2(normalScale, normalScale),
+    roughnessMap: s.arm, aoMap: s.arm, aoMapIntensity: ao,
+  });
 
-  // texture repeats are authored in world meters via geometry UVs (see geo helpers), so repeat = 1/size
-  st.map.repeat.set(0.25, 0.25); st.bump.repeat.set(0.25, 0.25); st.rough!.repeat.set(0.25, 0.25);
-  rf.map.repeat.set(0.5, 0.5); rf.bump.repeat.set(0.5, 0.5);
-  ms.map.repeat.set(0.5, 0.5); ms.bump.repeat.set(0.5, 0.5);
-  ea.map.repeat.set(0.125, 0.125); ea.bump.repeat.set(0.125, 0.125);
-  wd.map.repeat.set(0.6, 0.6); wd.bump.repeat.set(0.6, 0.6);
-  wl.map.repeat.set(0.6, 0.6); wl.bump.repeat.set(0.6, 0.6);
-  lq.map.repeat.set(1.2, 0.35); lq.bump.repeat.set(1.2, 0.35);
+  // CC0 sets — sizes are the scanned physical widths (meters) from Poly Haven
+  const graniteSlab = pbr('granite_tile', mobile, 2.3);
+  const graniteFine = pbr('granite_tile_03', mobile, 1.8);
+  const roofT = pbr('grey_roof_tiles', mobile, 3.0);
+  const brick = pbr('red_brick', mobile, 1.4);
+  const terracotta = pbr('terracotta_floor_tiles', mobile, 2.08);
+  const darkWood = pbr('dark_wood', mobile, 2.0);
+  const fineWood = pbr('fine_grained_wood', mobile, 0.6);
+  const boards = pbr('old_wood_floor', mobile, 3.0);
+
+  // procedural craft sets
+  const ea = T.earth(ts);
+  const lq = T.lacquer(ts);
+  lq.map.repeat.set(1.2, 0.35); lq.normal.repeat.set(1.2, 0.35); lq.rough!.repeat.set(1.2, 0.35);
+  const lqWood = retile(fineWood, 2.0, 0.6); // wood pores under the lacquer on cylinder UVs
+  const door = T.latticeDoor(ts);
+  const br = T.bronze(ts);
+  const band = T.reliefBand(mobile ? 512 : 1024, mobile ? 64 : 128);
+  band.map.repeat.set(3, 1); band.normal.repeat.set(3, 1);
+  const gc = T.giltCarving(ts);
+  const beam = T.beamPainting(mobile ? 1024 : 2048, mobile ? 128 : 256);
+  const skirt = T.tableSkirt();
+  const silk = T.shrineSilk();
+  const bk = T.woodGrain('#4a3a2c', ts);
+  ea.map.repeat.set(0.125, 0.125); ea.normal.repeat.set(0.125, 0.125);
+  bk.map.repeat.set(0.6, 0.6); bk.normal.repeat.set(0.6, 0.6);
+  const cp1 = T.couplet('檐下清風留古意'), cp2 = T.couplet('爐前細煙證初心');
+  const pqH = T.plaque('心安處'), pqG = T.plaque('靜檐');
 
   const m: Mats = {
-    stone: std({ map: st.map, bumpMap: st.bump, bumpScale: 1.2, roughnessMap: st.rough, roughness: 0.92, color: '#e4ded2' }, { ground: true }),
-    courtGround: std({ map: st.map, bumpMap: st.bump, bumpScale: 1.2, roughnessMap: st.rough, roughness: 0.9, color: '#d9d3c6' }, { ground: true }),
-    stoneStep: std({ map: st.map, bumpMap: st.bump, bumpScale: 0.8, roughness: 0.9, color: '#cfc8bb' }),
-    wood: std({ map: wd.map, bumpMap: wd.bump, bumpScale: 0.6, roughness: 0.78, color: '#ffffff' }),
-    woodLight: std({ map: wl.map, bumpMap: wl.bump, bumpScale: 0.6, roughness: 0.74 }),
-    vermilion: std({ map: lq.map, bumpMap: lq.bump, bumpScale: 0.3, roughness: 0.52, color: '#ffffff' }),
-    roof: std({ map: rf.map, bumpMap: rf.bump, bumpScale: 2.0, roughness: 0.62, metalness: 0.05, color: '#bdb6b0' }, { clayTint: new THREE.Color(0.86, 0.84, 0.80) }),
-    roofUnder: std({ map: wd.map, roughness: 0.85, color: '#9a8070', side: THREE.DoubleSide }),
-    ridge: std({ color: '#2b2523', roughness: 0.6, metalness: 0.05 }, { clayTint: new THREE.Color(0.85, 0.83, 0.79) }),
-    masonry: std({ map: ms.map, bumpMap: ms.bump, bumpScale: 1.0, roughness: 0.92, color: '#c9bfb3' }),
-    door: std({ map: door.map, emissiveMap: door.emis, emissive: new THREE.Color('#ffb066'), emissiveIntensity: 0.0, roughness: 0.7 }),
-    bronze: std({ map: br.map, bumpMap: br.bump, bumpScale: 1.0, roughnessMap: br.rough, roughness: 0.5, metalness: 0.22, color: '#e0cfb4' }),
-    plinth: std({ map: ms.map, bumpMap: ms.bump, roughness: 0.9, color: '#a59d92' }),
-    earth: std({ map: ea.map, bumpMap: ea.bump, bumpScale: 1.0, roughness: 0.97, color: '#c4baa9' }, { ground: true }),
-    interiorFloor: std({ map: st.map, bumpMap: st.bump, roughness: 0.55, color: '#8a7a6a' }),
-    gilt: std({ color: '#a4844e', roughness: 0.4, metalness: 0.35 }),
-    niche: (() => { const sg = T.silkGlow(); return std({ map: sg, emissiveMap: sg, color: '#ffffff', emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.0, roughness: 0.85 }); })(),
-    cloth: std({ color: '#5a2219', roughness: 0.92 }),
+    stone: std({ ...P(graniteSlab, 0.9), roughness: 1, color: '#d6d0c6' }, { ground: true }),
+    courtGround: std({ ...P(graniteSlab, 0.9), roughness: 1, color: '#cfc9be' }, { ground: true }),
+    stoneStep: std({ ...P(graniteFine, 1.0), roughness: 1, color: '#c9c3b8' }),
+    granite: std({ ...P(graniteFine, 1.2), roughness: 1, color: '#a9a49c' }),
+    plinth: std({ ...P(graniteFine, 1.1), roughness: 1, color: '#9a948b' }),
+    wood: std({ ...P(darkWood, 1.0), roughness: 1, color: '#7d6a5c' }),
+    woodLight: std({ ...P(fineWood, 1.0), roughness: 1, color: '#c8a98e' }),
+    vermilion: std({ map: lq.map, normalMap: lqWood.normalMap, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: lq.rough, roughness: 0.62, color: '#ffffff' }),
+    roof: std({ ...P(roofT, 1.3), roughness: 0.95, metalness: 0.0, color: '#8c8580' }, { clayTint: new THREE.Color(0.86, 0.84, 0.80) }),
+    roofUnder: std({ ...P(boards, 1.0), roughness: 1, color: '#8a7466', side: THREE.DoubleSide }),
+    ridge: std({ ...P(graniteFine, 0.8), roughness: 1, color: '#4a4442' }, { clayTint: new THREE.Color(0.85, 0.83, 0.79) }),
+    masonry: std({ ...P(brick, 1.0), roughness: 1, color: '#b6a294' }),
+    door: std({ map: door.map, normalMap: door.normal, normalScale: new THREE.Vector2(1, 1), emissiveMap: door.emis, emissive: new THREE.Color('#ffb066'), emissiveIntensity: 0.0, roughness: 0.72 }),
+    bronze: std({ map: br.map, normalMap: br.normal, roughnessMap: br.rough, roughness: 0.85, metalness: 0.62, color: '#e6d6bc' }),
+    bronzeBand: std({ map: band.map, normalMap: band.normal, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.6, metalness: 0.6, color: '#d9c7a6' }),
+    earth: std({ map: ea.map, normalMap: ea.normal, roughness: 0.97, color: '#c4baa9' }, { ground: true }),
+    interiorFloor: std({ ...P(terracotta, 0.9), roughness: 0.85, color: '#9a7a66' }),
+    gilt: std({ color: '#a8874f', roughnessMap: gc.rough, roughness: 0.7, metalness: 0.75, normalMap: br.normal, normalScale: new THREE.Vector2(0.25, 0.25) }),
+    giltCarve: std({ map: gc.map, normalMap: gc.normal, normalScale: new THREE.Vector2(1.3, 1.3), roughnessMap: gc.rough, roughness: 0.75, metalness: 0.7, color: '#ffffff' }),
+    niche: std({ map: silk.map, normalMap: silk.normal, emissiveMap: silk.map, color: '#ffffff', emissive: new THREE.Color('#ff9a60'), emissiveIntensity: 0.0, roughness: 0.85 }),
+    silk: std({ map: silk.map, normalMap: silk.normal, color: '#ffffff', roughness: 0.75, side: THREE.DoubleSide }),
+    cloth: std({ color: '#5a2219', roughness: 0.92, normalMap: silk.normal, normalScale: new THREE.Vector2(0.4, 0.4) }),
+    skirt: std({ map: skirt.map, normalMap: skirt.normal, roughnessMap: skirt.rough, roughness: 1, metalness: 0.0, color: '#ffffff', side: THREE.DoubleSide }),
+    cushion: std({ color: '#6e2118', roughness: 0.88, normalMap: silk.normal, normalScale: new THREE.Vector2(0.6, 0.6) }),
     candle: std({ color: '#f3d9a8', emissive: new THREE.Color('#ffb060'), emissiveIntensity: 2.2, roughness: 0.6 }),
-    lantern: (() => { const sk = T.lanternSkin(); return std({ map: sk, emissiveMap: sk, color: '#ffffff', emissive: new THREE.Color('#ffb48a'), emissiveIntensity: 1.0, roughness: 0.65 }); })(),
-    lanternCap: std({ color: '#2a1d14', roughness: 0.55, metalness: 0.2 }),
-    plaqueHall: std({ map: T.plaque('心安處'), roughness: 0.5, metalness: 0.1 }),
-    plaqueGate: std({ map: T.plaque('靜檐'), roughness: 0.5, metalness: 0.1 }),
-    bark: std({ map: wd.map, color: '#8a7a6a', roughness: 0.95, bumpMap: wd.bump, bumpScale: 1.4 }),
+    candleWax: std({ color: '#8e2a1c', roughness: 0.45 }),
+    ash: std({ color: '#8d8780', roughness: 1.0, normalMap: ea.normal, normalScale: new THREE.Vector2(1.5, 1.5) }),
+    paintedBeam: std({ map: beam.map, normalMap: beam.normal, roughnessMap: beam.rough, roughness: 1, color: '#ffffff' }),
+    coupletA: std({ map: cp1.map, normalMap: cp1.normal, roughness: 0.5, metalness: 0.15 }),
+    coupletB: std({ map: cp2.map, normalMap: cp2.normal, roughness: 0.5, metalness: 0.15 }),
+    lantern: LANTERN_TEXTS.map(t => {
+      const sk = T.lanternSkin(t, mobile ? 256 : 512, mobile ? 256 : 512);
+      return std({ map: sk.map, normalMap: sk.normal, normalScale: new THREE.Vector2(0.8, 0.8), emissiveMap: sk.emis, color: '#ffffff', emissive: new THREE.Color('#ffb48a'), emissiveIntensity: 1.0, roughness: 0.7, side: THREE.DoubleSide });
+    }),
+    lanternCap: std({ ...P(retile(darkWood, 1, 0.3), 1.0), roughness: 0.85, color: '#4a3528' }),
+    tassel: std({ color: '#8a2618', roughness: 0.9, side: THREE.DoubleSide }),
+    plaqueHall: std({ map: pqH.map, normalMap: pqH.normal, roughness: 0.5, metalness: 0.15 }),
+    plaqueGate: std({ map: pqG.map, normalMap: pqG.normal, roughness: 0.5, metalness: 0.15 }),
+    bark: std({ map: bk.map, color: '#8a7a6a', roughness: 0.95, normalMap: bk.normal, normalScale: new THREE.Vector2(1.5, 1.5) }),
     leaf: std({ color: '#3d4a33', roughness: 0.8, side: THREE.DoubleSide }),
     bamboo: std({ color: '#6f7a4c', roughness: 0.55 }),
     bambooLeaf: std({ color: '#4a5a36', roughness: 0.8, side: THREE.DoubleSide }),
@@ -216,6 +262,7 @@ export function createMaterials(mobile: boolean): Mats {
   };
   return m;
 }
+
 
 /** Gentle wind sway for foliage (height-weighted bend + leaf flutter). Chains after patchIntroMat. */
 export function addWind<M extends THREE.MeshStandardMaterial>(mat: M, amp: number, flutter: number, baseY = 0): M {

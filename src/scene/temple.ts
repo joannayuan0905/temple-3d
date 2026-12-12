@@ -443,7 +443,7 @@ function buildLanterns(mats: Mats, root: THREE.Group, mobile: boolean): Lanterns
     prof.push(new THREE.Vector2(r, y));
   }
   const bodyG = new THREE.LatheGeometry(prof, mobile ? 12 : 18);
-  const body = new THREE.InstancedMesh(bodyG, mats.lantern, n);
+  const body = new THREE.InstancedMesh(bodyG, mats.lantern[0], n);
   const capParts = [
     new THREE.CylinderGeometry(0.13, 0.15, 0.08, 12).translate(0, 0.38, 0),
     new THREE.CylinderGeometry(0.13, 0.11, 0.08, 12).translate(0, -0.38, 0),

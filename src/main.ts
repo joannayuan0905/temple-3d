@@ -1,6 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createMaterials, introU } from './materials';
 import { buildTemple, type FoldGroup } from './scene/temple';
 import { buildFlora } from './scene/flora';
@@ -41,8 +42,8 @@ async function loadFonts() {
   try {
     await Promise.race([
       Promise.all([
-        document.fonts.load('48px "LXGW WenKai TC"', '靜檐平面圖比例一二三四五甲乙丙丁戊己正殿月台天公爐廟埕三川門石階東西廊北公尺十圖燕尾脊紅燈籠丙午年冬墨線初稿心安處單位'),
-        document.fonts.load('700 48px "LXGW WenKai TC"', '墨線成殿廟埕石階天公爐畔正殿微光靜心片刻'),
+        document.fonts.load('48px "LXGW WenKai TC"', '檐下清風留古意爐前細煙證初心合境平安清淨靜心神恩廣被靜檐平面圖比例一二三四五甲乙丙丁戊己正殿月台天公爐廟埕三川門石階東西廊北公尺十圖燕尾脊紅燈籠丙午年冬墨線初稿心安處單位'),
+        document.fonts.load('700 48px "LXGW WenKai TC"', '檐下清風留古意爐前細煙證初心合境平安清淨靜心墨線成殿廟埕石階天公爐畔正殿微光靜心片刻'),
       ]),
       new Promise(r => setTimeout(r, 2600)),
     ]);
@@ -66,6 +67,12 @@ async function boot() {
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2('#ebe4d6', 0.003);
   const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.1, 900);
+  {
+    const pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0;
+    pm.dispose();
+  }
 
   const mats = createMaterials(mobile);
   const temple = buildTemple(mats, mobile);
@@ -360,7 +367,7 @@ async function boot() {
     hills.mats.forEach((m, i) => { m.color.copy(mood.hills).multiplyScalar(1 + i * 0.12); m.opacity = realW; m.visible = realW > 0.01; });
     const lanternOn = smooth(tFold, 4.7, 6.9);
     const breathe = reduced ? 1 : 1 + Math.sin(time * 0.9) * 0.025;
-    mats.lantern.emissiveIntensity = mood.lantern * lanternOn * breathe;
+    for (const lm of mats.lantern) lm.emissiveIntensity = mood.lantern * lanternOn * breathe;
     for (const p of lights.corridor) p.intensity = mood.lanternLight * lanternOn;
     if (lights.verandah) lights.verandah.intensity = mood.lanternLight * 0.8 * lanternOn;
     if (lights.gate) lights.gate.intensity = mood.lanternLight * 0.6 * lanternOn;
@@ -373,6 +380,7 @@ async function boot() {
     if (lights.burner) lights.burner.intensity = 2.2 * lanternOn * candle;
     mats.candle.emissiveIntensity = 2.2 * interiorOn * candle;
     smoke.uniforms.uColor.value.copy(mood.smoke);
+    scene.environmentIntensity = mood.env * realW;
     post.uniforms.uExposure.value = mood.exposure;
     post.uniforms.uToneMix.value = mood.toneMix;
     post.uniforms.uWarmth.value = mood.warmth;
