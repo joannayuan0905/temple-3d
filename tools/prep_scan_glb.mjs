@@ -1,8 +1,10 @@
 // Sketchfab scan -> web GLB. Usage: ERR=0.002 node prep_scan_glb.mjs scene.gltf out.glb 0.1 0
+// Texture: TEX=tex_crop.webp (top 6144 rows of the 8192 baseColor resized to 2048x1536, WebP). Output uses EXT_meshopt_compression (MeshoptDecoder bundled with three) + EXT_texture_webp.
 // deps: @gltf-transform/{core,functions,extensions}, meshoptimizer, sharp, gl-matrix. Expects tex_crop.jpg (top 6144 rows of the 8192 baseColor, resized 2560x1920; UV v is rescaled by 1/0.75).
 
 import { NodeIO } from '@gltf-transform/core';
-import { KHRONOS_EXTENSIONS } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions';
+import { MeshoptEncoder } from 'meshoptimizer';
 import { quantize, flatten, join, weld, simplify, dedup, prune, getBounds, transformMesh, textureCompress } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
@@ -10,8 +12,8 @@ import fs from 'fs';
 import { mat4 } from 'gl-matrix';
 const [,, src, dst, ratioS, rotS, texS] = process.argv;
 const ratio = parseFloat(ratioS), rotY = parseFloat(rotS||'0')*Math.PI/180, texSize = parseInt(texS||'2048');
-await MeshoptSimplifier.ready;
-const io = new NodeIO().registerExtensions(KHRONOS_EXTENSIONS);
+await MeshoptSimplifier.ready; await MeshoptEncoder.ready;
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.encoder': MeshoptEncoder});
 const doc = await io.read(src);
 const root = doc.getRoot();
 await doc.transform(flatten(), join({keepMeshes:false,keepNamed:false}), weld({tolerance:0}));
@@ -33,9 +35,11 @@ for(let i=0;i<nrm.getCount();i++){nrm.getElement(i,v); {const [x,y,z]=v; v[0]=M[
 for (const m of root.listMaterials()) { for (const e of m.listExtensions()) e.dispose(); m.setDoubleSided(false); m.setRoughnessFactor(0.8).setMetallicFactor(0); }
 import_fs: {}
 const tex = root.listTextures()[0];
-tex.setImage(new Uint8Array(fs.readFileSync('tex_crop.jpg'))).setMimeType('image/jpeg');
+const TEXFILE = process.env.TEX || 'tex_crop.webp';
+tex.setImage(new Uint8Array(fs.readFileSync(TEXFILE))).setMimeType(TEXFILE.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
 const uv = prim.getAttribute('TEXCOORD_0'); const u=[0,0];
 for(let i=0;i<uv.getCount();i++){uv.getElement(i,u); uv.setElement(i,[u[0],u[1]/0.75]);}
 await doc.transform(prune(), dedup(), quantize({quantizePosition:14, quantizeNormal:10, quantizeTexcoord:14}));
 for (const t of root.listTextures()) console.log('tex', t.getMimeType(), t.getSize(), t.getImage().byteLength);
+doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({method: EXTMeshoptCompression.EncoderMethod.QUANTIZE});
 await io.write(dst, doc);

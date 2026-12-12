@@ -51,7 +51,9 @@ async function loadFonts() {
 }
 
 async function boot() {
-  await loadFonts();
+  // fonts load in parallel with scene construction (they used to block boot for up to 2.6 s)
+  const fontsP = loadFonts().then(() => performance.mark('fonts'));
+  const nextTask = () => new Promise<void>(r => setTimeout(r, 0)); // let the loading veil paint between heavy sync stages
   const host = document.getElementById('viewport')!;
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   let dpr = Math.min(devicePixelRatio, mobile ? 1.25 : 1.5);
@@ -63,6 +65,7 @@ async function boot() {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   host.appendChild(renderer.domElement);
+  performance.mark('renderer');
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2('#ebe4d6', 0.003);
@@ -73,12 +76,19 @@ async function boot() {
     scene.environmentIntensity = 0;
     pm.dispose();
   }
+  performance.mark('pmrem');
 
+  await nextTask();
   const mats = createMaterials(mobile);
+  performance.mark('materials');
+  await nextTask();
   const temple = buildTemple(mats, mobile);
+  performance.mark('temple');
   scene.add(temple.root);
   const flora = buildFlora(mats, temple.root, mobile);
   const folds = [...temple.folds, ...flora.folds];
+  performance.mark('flora');
+  await nextTask();
 
   // ground: forecourt + courtyard stone, earth beyond (discard ahead of the wavefront)
   const earthG = worldUV(new THREE.PlaneGeometry(700, 700).rotateX(-Math.PI / 2));
@@ -92,6 +102,7 @@ async function boot() {
   scene.add(plaza);
 
   const planTex = createFloorplanTexture(mobile, renderer.capabilities.getMaxAnisotropy());
+  performance.mark('floorplan');
   const plan = createFloorplanPlane(planTex);
   scene.add(plan.plane, plan.shadowPlane);
 
@@ -104,7 +115,9 @@ async function boot() {
   scene.add(smoke.points);
 
   const post = createPost(renderer, mobile);
+  performance.mark('post');
   const ambience = new Ambience();
+  performance.mark('ambience');
 
   // ---------------- DOM ----------------
   const body = document.body;
@@ -280,7 +293,7 @@ async function boot() {
     },
     explore: (j = -1) => { if (j < 0) { if (mode === 'explore') exitExplore(); else enterExplore(); } else if (mode === 'explore') explorer.jump(JUMPS[j].pose()); else enterExplore(); },
     walk: (x: number, z: number, yaw: number, pitch = 0) => { explorer.pos.set(x, 0, z); explorer.yaw = yaw; explorer.pitch = pitch; },
-    info: () => ({ introT, prog, mode, statue: temple.shrine.statue.userData.loaded ?? false, explore: explorer.state, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr }),
+    info: () => ({ introT, prog, mode, statue: temple.shrine.statue.userData.loaded ?? false, explore: explorer.state, programs: renderer.info.programs?.length ?? 0, textures: renderer.info.memory.textures, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr }),
   };
 
   function moodAt(intro: number, p: number) {
@@ -357,6 +370,26 @@ async function boot() {
     }
   }
 
+  // ---- warm-up behind the paper veil: wait for the statue, compile every shader, upload every texture ----
+  // (hidden fold groups / the statue are not drawn until later in the intro; without this their shader
+  // compile + 16 MB texture upload land in a single frame mid-scroll and the camera glide hitches)
+  {
+    const statue = temple.shrine.statue;
+    await Promise.race([statue.userData.ready as Promise<void>, new Promise(r => setTimeout(r, 9000))]);
+    performance.mark('statue');
+    const hidden: THREE.Object3D[] = [];
+    scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    statue.traverse(o => { const mt = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (mt?.map) renderer.initTexture(mt.map); });
+    try { await renderer.compileAsync(scene, camera); } catch { /* compile on first draw instead */ }
+    performance.mark('compiled');
+    renderer.shadowMap.needsUpdate = true;
+    post.render(scene, camera);
+    renderer.getContext().finish();
+    for (const o of hidden) o.visible = false;
+    performance.mark('warm');
+    await fontsP;
+  }
+
   const timer = new THREE.Timer();
   function tick(ts?: number) {
     timer.update(ts);
@@ -416,10 +449,10 @@ async function boot() {
     mats.door.emissiveIntensity = mood.doorGlow * interiorOn;
     mats.niche.emissiveIntensity = 0.16 * interiorOn * candle;
     if (lights.burner) lights.burner.intensity = 2.2 * lanternOn * candle;
-    temple.shrine.key.intensity = mood.interior * 2.2 * interiorOn * candle;
+    temple.shrine.key.intensity = mood.interior * 1.35 * interiorOn * candle;
     temple.shrine.rim.intensity = mood.interior * 0.12 * interiorOn * candle;
     temple.shrine.statue.visible = tFold > 3.0;
-    mats.candle.emissiveIntensity = 2.2 * interiorOn * candle;
+    mats.candle.emissiveIntensity = 1.7 * interiorOn * candle;
     smoke.uniforms.uColor.value.copy(mood.smoke);
     scene.environmentIntensity = mood.env * realW;
     post.uniforms.uExposure.value = mood.exposure;
@@ -526,7 +559,9 @@ async function boot() {
       lastShadowSig = sig;
     }
 
+    if (readyAt < 0) performance.mark('firstRender:start');
     post.render(scene, camera);
+    if (readyAt < 0) performance.mark('firstRender:end');
     if (readyAt < 0) { readyAt = time; requestAnimationFrame(() => body.classList.add('ready')); }
     requestAnimationFrame(tick);
   }

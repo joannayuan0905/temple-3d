@@ -19,6 +19,11 @@ body {
 #viewport canvas { display: block; width: 100%; height: 100%; }
 #paper-veil { position: fixed; inset: 0; z-index: 1; background: var(--paper); pointer-events: none; transition: opacity 1.4s ease; }
 body.ready #paper-veil { opacity: 0; }
+#paper-veil { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+.veil-mark { font-family: 'LXGW WenKai TC', 'Noto Serif TC', serif; font-size: 22px; letter-spacing: .5em; text-indent: .5em; color: rgba(60, 48, 38, .55); }
+.veil-bar { width: 84px; height: 1px; background: rgba(60, 48, 38, .14); overflow: hidden; }
+.veil-bar i { display: block; height: 100%; width: 40%; background: rgba(60, 48, 38, .5); animation: veilSlide 1.4s ease-in-out infinite; }
+@keyframes veilSlide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 
 /* ---------- top bar ---------- */
 #topbar {

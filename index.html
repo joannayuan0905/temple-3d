@@ -7,13 +7,14 @@
   <meta name="description" content="一座安靜的台灣廟宇，從一張水墨平面圖折疊立起。滾動，走過廟埕、天公爐與正殿的微光。" />
   <meta name="theme-color" content="#ebe4d6" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preload" as="fetch" crossorigin href="./models/guan-yu.glb" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Serif+TC:wght@300;400;500&display=swap" rel="stylesheet" />
 </head>
 <body>
   <div id="viewport" aria-hidden="true"></div>
-  <div id="paper-veil" aria-hidden="true"></div>
+  <div id="paper-veil" aria-hidden="true"><div class="veil-mark">靜檐</div><div class="veil-bar"><i></i></div></div>
 
   <header id="topbar">
     <a class="brand" href="#top" data-goto="-1">靜檐</a>

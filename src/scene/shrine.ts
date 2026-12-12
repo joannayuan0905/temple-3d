@@ -6,6 +6,7 @@ import { box, cyl, roofGeo, type Builder } from './geo';
 import { lathe, taperTube } from './craft';
 import { L } from '../layout';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 // 正殿神龕: recessed, layered gilt shrine cabinet with a small swallowtail roof, silk backdrop and
 // drapes; the seated deity (inspired by 行天宮 關聖帝君 — red face, long five-strand beard,
@@ -63,7 +64,11 @@ function placeholderThrone(mats: Mats) {
 }
 
 function loadStatue(group: THREE.Group, placeholder: THREE.Object3D, fit: { height: number; maxW: number; maxD: number }) {
-  new GLTFLoader().load(STATUE_URL, (gltf) => {
+  // Meshopt (decoder bundled with three, no CDN) + EXT_texture_webp: 2.3 MB instead of 5.6 MB.
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  // resolves (never rejects) once the model is in the group or has failed — main awaits it behind the loading veil
+  group.userData.ready = new Promise<void>((resolve) => {
+  loader.load(STATUE_URL, (gltf) => {
     const model = gltf.scene;
     model.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -81,8 +86,11 @@ function loadStatue(group: THREE.Group, placeholder: THREE.Object3D, fit: { heig
     group.add(model);
     placeholder.visible = false;
     group.userData.loaded = true;
+    resolve();
   }, undefined, () => {
     group.userData.loaded = 'failed'; // keep the empty throne; the hall still reads as a shrine
+    resolve();
+  });
   });
 }
 
@@ -258,7 +266,7 @@ export function buildShrine(b: Builder, content: THREE.Group, _mats: Mats, hY: n
     const pile: [number, number, number][] = [[-0.06, 0, -0.04], [0.06, 0, -0.04], [0, 0, 0.06], [0, 0.07, 0]];
     for (const [ox, oy, oz] of pile) fruitParts.push(strip(new THREE.SphereGeometry(0.055, 12, 9).scale(1, 0.92, 1).translate(x + ox, ty2 + 0.13 + oy, z + oz)));
   }
-  const fruit = new THREE.Mesh(mergeGeometries(fruitParts)!, new THREE.MeshStandardMaterial({ color: '#b8692a', roughness: 0.55 }));
+  const fruit = new THREE.Mesh(mergeGeometries(fruitParts)!, new THREE.MeshStandardMaterial({ color: '#a9622a', roughness: 0.82 }));
   fruit.castShadow = true;
   content.add(fruit);
   {
@@ -291,7 +299,7 @@ export function buildShrine(b: Builder, content: THREE.Group, _mats: Mats, hY: n
     b.add('gilt', new THREE.TorusGeometry(0.12, 0.008, 5, 24).rotateX(Math.PI / 2).translate(x, y0 + 0.148, z), false);
   }
   // ---- inner plaque above the shrine ----
-  { const ip = new THREE.PlaneGeometry(2.2, 0.7); ip.translate(0, y0 + 5.15, back + 0.02); b.add('plaqueHall', ip, false); }
+  { const ip = new THREE.PlaneGeometry(2.2, 0.7); ip.translate(0, y0 + 5.38, back + 0.02); b.add('plaqueHall', ip, false); }
 
   // ---- lights: soft key from the niche lip + contour light behind the figure ----
   const key = new THREE.SpotLight('#ffd3a0', 0, 6, 0.5, 0.9, 1.4);

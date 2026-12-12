@@ -26,8 +26,8 @@ export function buildLanterns(mats: Mats, root: THREE.Group, mobile: boolean): L
       k++;
     }
   }
-  for (const x of [-6.5, -4.3, -1.05, 1.05, 4.3, 6.5]) base.push({ x, y: Math.abs(x) < 2 ? 3.95 : 3.45, z: L.gate.z1 + 0.15, phase: rand() * 6.28, order: 0.2 + Math.abs(x) * 0.15, variant: Math.abs(x) < 2 ? 0 : 1 });
-  for (const x of [-5.6, -2.8, 0, 2.8, 5.6]) base.push({ x, y: L.terrace.h + 3.55, z: L.hall.verandah + 0.55, phase: rand() * 6.28, order: 4 + Math.abs(x) * 0.2, variant: x === 0 ? 2 : Math.abs(x) < 4 ? 1 : 0 });
+  for (const x of [-6.5, -4.3, -1.6, 1.6, 4.3, 6.5]) base.push({ x, y: Math.abs(x) < 2 ? 3.95 : 3.45, z: L.gate.z1 + 0.15, phase: rand() * 6.28, order: 0.2 + Math.abs(x) * 0.15, variant: Math.abs(x) < 2 ? 0 : 1 });
+  for (const x of [-5.6, -2.8, 2.8, 5.6]) base.push({ x, y: L.terrace.h + 3.55, z: L.hall.verandah + 0.55, phase: rand() * 6.28, order: 4 + Math.abs(x) * 0.2, variant: x === 0 ? 2 : Math.abs(x) < 4 ? 1 : 0 });
   const n = base.length;
 
   // paper body: slightly elongated oval (冬瓜燈), v = 0 at the bottom hoop, 1 at the top hoop

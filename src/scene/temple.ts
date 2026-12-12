@@ -172,6 +172,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
       const zc = (C.z0 + C.z1) / 2;
       b.add('masonry', box(0.32, 1.3, len, s * (C.outer - 0.16), y0 + 0.65, zc));
       b.add('wood', box(0.26, 2.0, len, s * (C.outer - 0.16), y0 + 2.3, zc));
+      b.add('wood', box(0.26, 0.45, len, s * (C.outer - 0.16), y0 + 3.5, zc), false); // close the slit under the corridor eave
       for (let z = C.z1 - 1.6; z > C.z0 + 1; z -= 2.1) b.add('door', box(0.05, 0.9, 1.1, s * (C.outer - 0.31), y0 + 2.0, z, false).applyMatrix4(new THREE.Matrix4()), false);
       // beams
       b.add('wood', box(0.28, 0.32, len, s * C.inner, y0 + colH + 0.52, zc));
@@ -220,6 +221,18 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
       b.add('woodLight', box(0.14, 3.6, 1.55, s * (G.centerHalf - 0.07), gY + 1.8, wz - 0.85));
     }
     seg(-G.centerHalf, G.centerHalf, 3.6, wallH + 0.6, 'wood');
+    // close the facade up to the underside of the roofs (was open void between wall top and rafters)
+    seg(-3.3, 3.3, wallH + 0.6, 6.9, 'wood');
+    for (const s of [-1, 1]) seg(s * 3.3, s * G.x1, 3.8, 5.8, 'wood');
+    // gate-hall side walls between front and back columns + compound corner walls out to the corridors
+    for (const s of [-1, 1]) {
+      const sx = s * 7.85, sz0 = G.backCols, sz1 = G.frontCols;
+      b.add('masonry', box(0.3, 1.3, sz1 - sz0, sx, gY + 0.65, (sz0 + sz1) / 2));
+      b.add('wood', box(0.26, 2.5, sz1 - sz0, sx, gY + 2.55, (sz0 + sz1) / 2));
+      b.add('masonry', box(C.outer - G.x1 + 0.2, 2.93, wt, s * (G.x1 + C.outer) / 2, 1.465, wz));
+      b.add('roof', box(C.outer - G.x1 + 0.5, 0.18, 0.7, s * (G.x1 + C.outer) / 2, 3.02, wz));
+      b.add('masonry', box(0.32, 2.93, wz - C.z1 + 0.2, s * (C.outer - 0.16), 1.465, (wz + C.z1) / 2 - 0.1));
+    }
     // door frame stone lintel & threshold
     b.add('plinth', box(G.centerHalf * 2 + 0.4, 0.22, wt + 0.1, 0, gY + 3.6, wz));
     b.add('plinth', box(G.centerHalf * 2, 0.16, wt + 0.12, 0, gY + 0.08, wz));
@@ -231,9 +244,12 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     }
     for (const x of colX) b.add('wood', box(0.24, 0.3, G.z1 - G.z0, x, gY + 4.1, (G.z0 + G.z1) / 2));
     // plaque
-    const pq = new THREE.PlaneGeometry(2.6, 0.82);
-    pq.translate(0, gY + 4.35, wz + wt / 2 + 0.03);
+    // (hung on the FRONT beam row, in front of the beam + painted bays — on the wall behind them
+    // the beams at z=12 hid most of it from any ground-level camera)
+    const pq = new THREE.PlaneGeometry(2.5, 0.8);
+    pq.translate(0, gY + 4.3, G.frontCols + 0.15 + 0.04);
     b.add('plaqueGate', pq, false);
+    b.add('wood', box(2.58, 0.88, 0.04, 0, gY + 4.3, G.frontCols + 0.15 + 0.01), false); // backing board / frame
   });
   // gate roofs: center raised + two lower sides
   fold('gateRoof', [0, 5.0, G.z0 - 1.0], 'x', -Math.PI * 0.55, 2.4, 3.05, (b) => {
@@ -261,6 +277,9 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     // side + back masonry walls up to the upper eave band
     for (const s of [-1, 1]) b.add('masonry', box(wt, 6.1, H.front - H.back, s * (H.x1 - wt / 2), hY + 3.05, (H.front + H.back) / 2));
     b.add('masonry', box(H.x1 - H.x0, 6.1, wt, 0, hY + 3.05, H.back + wt / 2));
+    // infill up to the underside of the upper roof — wall tops stopped at hY+6.1 and left a see-through slit
+    b.add('masonry', box(H.x1 - H.x0, 1.3, wt, 0, hY + 6.1 + 0.65 - 0.1, H.back + wt / 2));
+    b.add('wood', box(H.x1 - H.x0, 1.3, 0.3, 0, hY + 6.1 + 0.65 - 0.1, H.front));
     // front wall: lattice door bays (central bay doors are separate, hinged)
     for (let i = 0; i < H.cols.length - 1; i++) {
       const xa = H.cols[i] + 0.22, xb = H.cols[i + 1] - 0.22;
@@ -288,9 +307,11 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     // verandah ceiling
     b.add('roofUnder', box(15.4, 0.08, 1.6, 0, hY + 4.95, (H.front + H.verandah) / 2), false);
     // plaque
-    const pq = new THREE.PlaneGeometry(2.4, 0.76);
-    pq.translate(0, hY + 4.3, H.front + 0.17);
+    // (hung on the front face of the verandah beam: the old spot on the wall sat directly behind that beam and its brackets)
+    const pq = new THREE.PlaneGeometry(2.3, 0.72);
+    pq.translate(0, hY + colH + 0.08, H.verandah + 0.15 + 0.04);
     b.add('plaqueHall', pq, false);
+    b.add('wood', box(2.38, 0.8, 0.04, 0, hY + colH + 0.08, H.verandah + 0.15 + 0.01), false);
     // interior floor, ceiling
     b.add('interiorFloor', box(H.x1 - H.x0 - 0.6, 0.04, H.front - H.back - 0.4, 0, hY + 0.02, (H.front + H.back) / 2), false);
     b.add('wood', box(H.x1 - H.x0, 0.12, H.front - H.back, 0, hY + 6.1, (H.front + H.back) / 2), false);

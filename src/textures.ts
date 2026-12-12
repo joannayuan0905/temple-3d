@@ -218,7 +218,7 @@ export function bronze(size = 512): TexSet {
   return {
     map: canvasTex(c, true),
     normal: canvasTex(heightToNormal(blur(h, 0.8), 2.2), false),
-    rough: canvasTex(deriveGray(c, -1.6, 0.12), false),
+    rough: canvasTex(deriveGray(c, -0.8, 0.2), false),
   };
 }
 
@@ -310,7 +310,7 @@ export function giltCarving(size = 512): TexSet {
   return {
     map: canvasTex(c, true),
     normal: canvasTex(heightToNormal(hb, 3.0), false),
-    rough: canvasTex(deriveGray(c, -1.2, 0.0), false),
+    rough: canvasTex(deriveGray(c, -0.7, 0.16), false),
   };
 }
 

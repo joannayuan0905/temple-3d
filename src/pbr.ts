@@ -66,22 +66,31 @@ export function heightToNormal(src: HTMLCanvasElement, strength = 2.0, wrap = tr
   const ctx = c.getContext('2d')!;
   const out = ctx.createImageData(w, h);
   const o = out.data;
-  const at = (x: number, y: number) => {
-    if (wrap) { x = (x + w) % w; y = (y + h) % h; } else { x = Math.min(w - 1, Math.max(0, x)); y = Math.min(h - 1, Math.max(0, y)); }
-    return H[y * w + x];
+  // neighbour index tables (wrap or clamp) so the hot loop is plain typed-array reads
+  const idx = (n: number) => {
+    const lo = new Int32Array(n), hi = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      lo[i] = wrap ? (i - 1 + n) % n : Math.max(0, i - 1);
+      hi[i] = wrap ? (i + 1) % n : Math.min(n - 1, i + 1);
+    }
+    return { lo, hi };
   };
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const tl = at(x - 1, y - 1), t = at(x, y - 1), tr = at(x + 1, y - 1);
-    const l = at(x - 1, y), r = at(x + 1, y);
-    const bl = at(x - 1, y + 1), b = at(x, y + 1), br = at(x + 1, y + 1);
-    const dx = (tr + 2 * r + br) - (tl + 2 * l + bl);
-    const dy = (bl + 2 * b + br) - (tl + 2 * t + tr);
-    // canvas y runs down, texture v runs up → flip dy for OpenGL-style green
-    let nx = -dx * strength, ny = dy * strength, nz = 1;
-    const len = Math.hypot(nx, ny, nz);
-    nx /= len; ny /= len; nz /= len;
-    const k = (y * w + x) * 4;
-    o[k] = (nx * 0.5 + 0.5) * 255; o[k + 1] = (ny * 0.5 + 0.5) * 255; o[k + 2] = (nz * 0.5 + 0.5) * 255; o[k + 3] = 255;
+  const X = idx(w), Y = idx(h);
+  for (let y = 0; y < h; y++) {
+    const r0 = Y.lo[y] * w, r1 = y * w, r2 = Y.hi[y] * w;
+    for (let x = 0; x < w; x++) {
+      const xl = X.lo[x], xr = X.hi[x];
+      const tl = H[r0 + xl], t = H[r0 + x], tr = H[r0 + xr];
+      const l = H[r1 + xl], r = H[r1 + xr];
+      const bl = H[r2 + xl], b = H[r2 + x], br = H[r2 + xr];
+      const dx = (tr + 2 * r + br) - (tl + 2 * l + bl);
+      const dy = (bl + 2 * b + br) - (tl + 2 * t + tr);
+      // canvas y runs down, texture v runs up → flip dy for OpenGL-style green
+      const nx = -dx * strength, ny = dy * strength;
+      const inv = 127.5 / Math.sqrt(nx * nx + ny * ny + 1);
+      const k = (r1 + x) * 4;
+      o[k] = nx * inv + 127.5; o[k + 1] = ny * inv + 127.5; o[k + 2] = inv + 127.5; o[k + 3] = 255;
+    }
   }
   ctx.putImageData(out, 0, 0);
   return c;
