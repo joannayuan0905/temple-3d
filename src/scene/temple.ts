@@ -51,12 +51,21 @@ type MatKey = keyof Mats;
 function steps(b: Builder, x0: number, x1: number, zTop: number, zBottom: number, yTop: number, yBottom: number, n: number) {
   const dz = (zBottom - zTop) / n;
   const dh = (yTop - yBottom) / n;
+  const dir = Math.sign(dz) || 1;
+  // courtyard paving sits at y = 0.006: keep step bottoms just above it so they never share its plane
+  const bottom = yBottom <= 0.006 ? 0.009 : yBottom;
   for (let i = 0; i < n; i++) {
-    const h = yTop - dh * (i + 1) - yBottom + dh;
-    const za = zTop + dz * i, zb = zTop + dz * (i + 1);
-    const top = yTop - dh * i;
-    b.add('stoneStep', box(x1 - x0, top - yBottom, Math.abs(zb - za) + 0.02, (x0 + x1) / 2, yBottom + (top - yBottom) / 2, (za + zb) / 2));
-    void h;
+    let za = zTop + dz * i; const zb = zTop + dz * (i + 1);
+    let top = yTop - dh * i;
+    if (i === 0) {
+      // the top tread used to reach 1 cm back onto the platform, coplanar with its top (yTop) -> flickering seam.
+      // Start it 4 mm in front of the platform face and 3 mm lower, so it reads as the first riser below the platform.
+      za += dir * 0.004;
+      top -= 0.003;
+    }
+    // 1 cm overlap into the next (lower) tread avoids hairline gaps between steps
+    const zBack = za, zFront = zb + dir * 0.01;
+    b.add('stoneStep', box(x1 - x0, top - bottom, Math.abs(zFront - zBack), (x0 + x1) / 2, bottom + (top - bottom) / 2, (zBack + zFront) / 2));
   }
 }
 
@@ -152,8 +161,12 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
   // ---------- platforms & steps (flaps from the paper) ----------
   fold('terrace', [0, 0, L.terraceSteps.z1], 'x', Math.PI, 1.25, 1.85, (b) => {
     b.add('stoneStep', box(TR.x1 - TR.x0, TR.h, TR.z1 - TR.z0, 0, TR.h / 2, (TR.z0 + TR.z1) / 2));
-    // curb band
-    b.add('plinth', box(TR.x1 - TR.x0 + 0.1, 0.18, 0.3, 0, TR.h - 0.09, TR.z1 - 0.1));
+    // curb band: only on the two wings beside the stair opening (it used to run straight across the top of the
+    // stairs), and raised 6 mm so its top is a real stone lip instead of being coplanar with the terrace top (TR.h)
+    const curbY = TR.h - 0.09 + 0.006, sx0 = L.terraceSteps.x0, sx1 = L.terraceSteps.x1;
+    const lw = sx0 - (TR.x0 - 0.05), rw = (TR.x1 + 0.05) - sx1;
+    b.add('plinth', box(lw, 0.18, 0.3, TR.x0 - 0.05 + lw / 2, curbY, TR.z1 - 0.1));
+    b.add('plinth', box(rw, 0.18, 0.3, sx1 + rw / 2, curbY, TR.z1 - 0.1));
     steps(b, L.terraceSteps.x0, L.terraceSteps.x1, TR.z1, L.terraceSteps.z1, TR.h, 0, 6);
     // stone balustrade either side of the steps
     for (const s of [-1, 1]) {

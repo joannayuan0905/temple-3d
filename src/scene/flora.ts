@@ -86,6 +86,7 @@ export function buildFlora(mats: Mats, root: THREE.Group, mobile: boolean): Flor
   const leafG = new THREE.ShapeGeometry(leafShape, 3);
   const leaves = new THREE.InstancedMesh(leafG, mats.leaf, leafCount);
   leaves.castShadow = true;
+  leaves.frustumCulled = false; // instances span the whole courtyard; base-geometry bounds at origin would cull them up close
   leaves.receiveShadow = true;
   const leafData: { m: THREE.Matrix4; order: number }[] = [];
   const dummy = new THREE.Object3D();
@@ -120,6 +121,7 @@ export function buildFlora(mats: Mats, root: THREE.Group, mobile: boolean): Flor
   segG.translate(0, segH / 2, 0);
   const segMesh = new THREE.InstancedMesh(segG, mats.bamboo, segTotal);
   segMesh.castShadow = true;
+  segMesh.frustumCulled = false;
   const segInfo: { m: THREE.Matrix4; stalk: number; i: number }[] = [];
   stalks.forEach((s, si) => {
     const baseY = Math.abs(s.x) < 8 && s.z > -5 ? 0.42 : 0;
@@ -139,6 +141,7 @@ export function buildFlora(mats: Mats, root: THREE.Group, mobile: boolean): Flor
   bLeafG.translate(0.16, 0, 0);
   const bLeaves = new THREE.InstancedMesh(bLeafG, mats.bambooLeaf, stalks.length * bLeafPer);
   bLeaves.castShadow = true;
+  bLeaves.frustumCulled = false;
   const bLeafInfo: { m: THREE.Matrix4; stalk: number }[] = [];
   stalks.forEach((s, si) => {
     const baseY = Math.abs(s.x) < 8 && s.z > -5 ? 0.42 : 0;
