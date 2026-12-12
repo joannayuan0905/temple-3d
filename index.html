@@ -33,8 +33,8 @@
       setTimeout(function () { fail("載入時間過長。若一直停在這裡，請重新整理頁面，或改用其他瀏覽器。"); }, 25000);
     })();
   </script>
-  <script type="module" crossorigin src="/temple-3d/assets/index-C_vC_2Bv.js"></script>
-  <link rel="stylesheet" crossorigin href="/temple-3d/assets/index-D7LIM56L.css">
+  <script type="module" crossorigin src="/temple-3d/assets/index-DUO1YJVq.js"></script>
+  <link rel="stylesheet" crossorigin href="/temple-3d/assets/index-Yc5LHm-8.css">
 </head>
 <body>
   <div id="viewport" aria-hidden="true"></div>
@@ -56,7 +56,7 @@
     </div>
   </header>
 
-  <p id="credit" lang="zh-Hant-TW">關聖帝君 3D 掃描：<a href="https://sketchfab.com/3d-models/guan-gong-011m-196bb8d09de94faea76cc5b58731536d" target="_blank" rel="noopener noreferrer">Guan gong_01</a> by <a href="https://sketchfab.com/pan.jin.art" target="_blank" rel="noopener noreferrer">pan.jin.art</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer license">CC BY 4.0</a>）</p>
+  <p id="credit" lang="zh-Hant-TW"><button id="credit-toggle" type="button" aria-expanded="false" aria-label="顯示圖像授權">ⓘ 授權</button><span class="credit-full">關聖帝君 3D 掃描：<a href="https://sketchfab.com/3d-models/guan-gong-011m-196bb8d09de94faea76cc5b58731536d" target="_blank" rel="noopener noreferrer">Guan gong_01</a> by <a href="https://sketchfab.com/pan.jin.art" target="_blank" rel="noopener noreferrer">pan.jin.art</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer license">CC BY 4.0</a>）</span></p>
 
   <main id="scroll-world">
     <section class="sw-hero" id="top" data-chapter="-1">
@@ -73,7 +73,7 @@
           <button class="sw-btn ghost-ink" type="button" data-action="orbit">自由逛逛</button>
         </div>
       </div>
-      <div class="scroll-cue"><span>往下捲動</span></div>
+      <div class="scroll-cue" aria-hidden="true"><span>往下滑，平面圖就會立起來</span><i class="cue-arrow">↓</i></div>
     </section>
 
     <div class="fold-spacer" aria-hidden="true"></div>
@@ -96,14 +96,14 @@
       <article class="sw-card">
         <p class="sw-eyebrow">03 / 05</p>
         <h2 class="ink-h2">天公爐</h2>
-        <p>拜天公的大香爐。進廟先在這裡上香，再進正殿。</p>
+        <p>拜天公的大香爐，高度約在腰際。進廟先在這裡上香，再進正殿。自由逛逛時，走近爐邊就能上香。</p>
       </article>
     </section>
     <section class="sw-chapter align-bl" data-chapter="3" id="ch-4">
       <article class="sw-card">
         <p class="sw-eyebrow">04 / 05</p>
         <h2 class="ink-h2">正殿</h2>
-        <p>供奉主神關聖帝君的大殿。兩側牆邊是光明燈和籤詩櫃。</p>
+        <p>供奉主神關聖帝君的大殿。兩側牆邊是光明燈和籤詩櫃（目前只能參觀，還不能抽籤）。</p>
       </article>
     </section>
     <section class="sw-chapter sw-finale align-tr" data-chapter="4" id="ch-5">
@@ -144,7 +144,8 @@
     <button type="button" data-jump="3">側廊</button>
     <button type="button" data-jump="4">正殿</button>
   </nav>
-  <p id="explore-hint" aria-live="polite"><span class="hint-desk">WASD 移動　·　拖曳／←→ 轉視角　·　Shift 快走　·　E 互動　·　Esc 離開</span><span class="hint-touch">左下搖桿 移動　·　拖曳畫面 轉視角</span></p>
+  <p id="fp-toast" role="status" aria-live="polite"></p>
+  <p id="explore-hint" aria-live="polite"><span class="hint-desk">WASD 移動　·　拖曳／←→ 轉視角　·　Shift 快走　·　E 互動　·　Esc 離開</span><span class="hint-touch">左下搖桿移動　·　拖曳畫面轉視角</span></p>
   <div id="fp-stick" aria-hidden="true"><i></i></div>
   <button id="fp-act" type="button" hidden><kbd>E</kbd><span>擲筊</span></button>
 
