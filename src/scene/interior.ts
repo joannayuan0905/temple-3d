@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { L } from '../layout';
 import { rand } from '../textures';
-import { box, cyl, type Builder } from './geo';
+import { box, type Builder } from './geo';
 import { lathe } from './craft';
 import { getEmberMat, getStickMat } from './burner';
 
@@ -44,7 +44,7 @@ export function buildInterior(b: Builder, content: THREE.Group, hY: number, alta
     bounds.push({ x0: x - D / 2 - 0.05, x1: wallIn, z0: zc - W / 2 - 0.05, z1: zc + W / 2 + 0.05 });
   }
 
-  const { ty1, tz1, ty2, tz2 } = altar;
+  const { ty1, tz1 } = altar;
 
   // incense planted in the altar censers (merged: one stick mesh + one ember mesh)
   {
@@ -63,8 +63,6 @@ export function buildInterior(b: Builder, content: THREE.Group, hY: number, alta
       }
     };
     plant(0, ty1 + 0.29, tz1 + 0.05, mobile ? 9 : 15, 0.12, 0.26);   // main censer (ash surface at ty1 + 0.3)
-    plant(0, ty2 + 0.09, tz2 + 0.1, 3, 0.03, 0.22);                    // small pot on the lower table
-    b.add('ashBed', cyl(0.085, 0.085, 0.006, 0, ty2 + 0.094, tz2 + 0.1, 16), false);
     const strip = (g: THREE.BufferGeometry) => { const n = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(n.attributes)) if (k !== 'position' && k !== 'normal') n.deleteAttribute(k); return n; };
     const sm = new THREE.Mesh(mergeGeometries(sticks.map(strip))!, getStickMat());
     const tm = new THREE.Mesh(mergeGeometries(tips.map(strip))!, getEmberMat());

@@ -145,6 +145,11 @@ export interface Mats {
   ridge: THREE.MeshStandardMaterial;
   masonry: THREE.MeshStandardMaterial;
   door: THREE.MeshStandardMaterial;
+  woodDeep: THREE.MeshStandardMaterial;      // deep-stained joinery, grain along u (rails, lintels)
+  woodDeepV: THREE.MeshStandardMaterial;     // same, grain along v (jambs, stiles, posts)
+  doorGate: THREE.MeshStandardMaterial;      // panelled 三川門 leaf with brass 門釘
+  doorPanel: THREE.MeshStandardMaterial;     // panelled leaf (hall door back, side-door leaves)
+  leather: THREE.MeshStandardMaterial;       // 跪凳 cushion
   bronze: THREE.MeshStandardMaterial;
   bronzeBand: THREE.MeshStandardMaterial;
   plinth: THREE.MeshStandardMaterial;
@@ -174,6 +179,7 @@ export interface Mats {
   bamboo: THREE.MeshStandardMaterial;
   bambooLeaf: THREE.MeshStandardMaterial;
   plaster: THREE.MeshStandardMaterial;
+  plasterHall: THREE.MeshStandardMaterial;   // aged, warm lime wash for the 正殿 interior (dimmer than the outdoor plaster)
   porcelain: THREE.MeshStandardMaterial;
   flower: THREE.MeshStandardMaterial;
   fruit: THREE.MeshStandardMaterial;
@@ -229,11 +235,17 @@ export function createMaterials(mobile: boolean): Mats {
   ea.map.repeat.set(0.125, 0.125); ea.normal.repeat.set(0.125, 0.125);
   bk.map.repeat.set(0.6, 0.6); bk.normal.repeat.set(0.6, 0.6);
   const cp1 = T.couplet('檐下清風留古意'), cp2 = T.couplet('爐前細煙證初心');
-  const pqH = T.plaque('心安處'), pqG = T.plaque('靜檐');
+  const pqH = T.plaque('千秋義氣'), pqG = T.plaque('武聖廟');
+  const dwH = T.deepWood(false, ts), dwV = T.deepWood(true, ts);
+  for (const t of [dwH.map, dwH.normal, dwV.map, dwV.normal]) t.repeat.set(1.1, 1.1);
+  const pdGate = T.panelDoor(mobile ? 256 : 440, mobile ? 596 : 1024, true);
+  const pdHall = T.panelDoor(mobile ? 192 : 330, mobile ? 640 : 1100, false);
+  const lth = T.leather(mobile ? 128 : 256);
+  lth.map.repeat.set(4, 4); lth.normal.repeat.set(4, 4);
   const ashBed = T.ashBed(mobile ? 256 : 512);
   const lw = mobile ? T.lampWall(26, 12, 512, 384) : T.lampWall(26, 12, 1024, 768);
   const cpZ = T.couplet('忠貫日月', 160, 960), cpY = T.couplet('義薄雲天', 160, 960);
-  const pqZY = T.plaque('忠義千秋');
+  const pqZY = T.plaque('浩氣長存', 1024, 320, '#4a110c', '#b08a44');
   const pl = T.palaceLanternSkin(mobile ? 256 : 512, mobile ? 128 : 256);
 
   const m: Mats = {
@@ -253,6 +265,11 @@ export function createMaterials(mobile: boolean): Mats {
     ridge: std({ ...P(graniteFine, 0.8), roughness: 1, color: '#4a4442' }, { clayTint: new THREE.Color(0.85, 0.83, 0.79) }),
     masonry: std({ ...P(brick, 1.0), roughness: 1, color: '#b6a294' }),
     door: std({ map: door.map, normalMap: door.normal, normalScale: new THREE.Vector2(1, 1), emissiveMap: door.emis, emissive: new THREE.Color('#ffb066'), emissiveIntensity: 0.0, roughness: 0.72 }),
+    woodDeep: std({ map: dwH.map, normalMap: dwH.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.62, metalness: 0 }),
+    woodDeepV: std({ map: dwV.map, normalMap: dwV.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.62, metalness: 0 }),
+    doorGate: std({ map: pdGate.map, normalMap: pdGate.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.6, metalness: 0.05 }),
+    doorPanel: std({ map: pdHall.map, normalMap: pdHall.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.62, metalness: 0 }),
+    leather: std({ map: lth.map, normalMap: lth.normal, normalScale: new THREE.Vector2(0.28, 0.28), roughness: 0.58, metalness: 0, color: '#d9b6ae' }),
     bronze: std({ map: br.map, normalMap: br.normal, roughnessMap: br.rough, roughness: 0.92, metalness: 0.22, color: '#d8ccb8' }),
     bronzeBand: std({ map: band.map, normalMap: band.normal, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.8, metalness: 0.2, color: '#b0a088' }),
     earth: std({ map: ea.map, normalMap: ea.normal, roughness: 0.97, color: '#c4baa9' }, { ground: true }),
@@ -283,6 +300,7 @@ export function createMaterials(mobile: boolean): Mats {
     bamboo: std({ color: '#6f7a4c', roughness: 0.55 }),
     bambooLeaf: std({ color: '#4a5a36', roughness: 0.8, side: THREE.DoubleSide }),
     plaster: std({ normalMap: graniteFine.normalMap, normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.92, color: '#d8cfc0' }),
+    plasterHall: std({ normalMap: graniteFine.normalMap, normalScale: new THREE.Vector2(0.3, 0.3), roughness: 0.95, color: '#9a8465' }),
     porcelain: std({ color: '#efe9dc', roughness: 0.32, metalness: 0 }),
     flower: std({ color: '#c8482e', roughness: 0.7, side: THREE.DoubleSide }),
     fruit: std({ color: '#c9782c', roughness: 0.62 }),

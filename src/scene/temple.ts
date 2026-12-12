@@ -38,6 +38,8 @@ export interface Temple {
   lanterns: Lanterns;
   burnerTop: THREE.Vector3;
   smokeOrigins: THREE.Vector3[];
+  /** wisps rising from the 正殿 頂桌 main censer (world coords) */
+  hallSmokeOrigins: THREE.Vector3[];
   incenseTips: THREE.Mesh;
   /** 上香: plants three extra lit sticks in the 天公爐 ash (idempotent) */
   lightIncense: () => void;
@@ -262,23 +264,39 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     const wallH = 4.3;
     const seg = (xa: number, xb: number, ya: number, yb: number, key: MatKey = 'masonry') =>
       b.add(key, box(Math.abs(xb - xa), yb - ya, wt, (xa + xb) / 2, gY + (ya + yb) / 2, wz));
+    // one wall system: brick only in the dado (0–1.2 m) under a stone moulding, plaster above; the openings are
+    // framed by deep-stained joinery jambs so brick never touches a door edge; door leaves are panelled
+    // (邊框・格心・裙板線腳) on both faces.
+    const strip = (xa: number, xb: number) => b.add('plinth', box(Math.abs(xb - xa), 0.08, wt + 0.04, (xa + xb) / 2, gY + 1.24, wz), false);
+    const jamb = (x: number, w: number, h: number) => b.add('woodDeepV', box(w, h, wt + 0.1, x, gY + h / 2, wz));
+    const leaf = (cx: number, thick: number, w: number, h: number, cz: number, key: 'doorGate' | 'doorPanel') => {
+      b.add('woodDeepV', box(thick - 0.004, h, w, cx, gY + h / 2, cz));
+      for (const f of [-1, 1]) b.add(key, new THREE.PlaneGeometry(w, h).rotateY(f * Math.PI / 2).translate(cx + f * (thick / 2 + 0.002), gY + h / 2, cz), false);
+    };
     for (const s of [-1, 1]) {
       seg(s * G.centerHalf, s * G.sideOpen[0], 0, 1.2);
-      seg(s * G.centerHalf, s * G.sideOpen[0], 1.2, wallH, 'wood');
+      strip(s * G.centerHalf, s * G.sideOpen[0]);
+      seg(s * G.centerHalf, s * G.sideOpen[0], 1.28, wallH, 'plaster');
       seg(s * G.sideOpen[1], s * G.x1, 0, 1.2);
-      seg(s * G.sideOpen[1], s * G.x1, 1.2, 3.8, 'wood');
-      seg(s * G.sideOpen[0], s * G.sideOpen[1], 2.8, 3.8, 'wood');
+      strip(s * G.sideOpen[1], s * G.x1);
+      seg(s * G.sideOpen[1], s * G.x1, 1.28, 3.8, 'plaster');
+      seg(s * G.sideOpen[0], s * G.sideOpen[1], 2.8, 3.2, 'woodDeep');
+      seg(s * G.sideOpen[0], s * G.sideOpen[1], 3.2, 3.8, 'plaster');
+      jamb(s * (G.centerHalf + 0.11), 0.22, 3.6);
+      jamb(s * (G.sideOpen[0] - 0.1), 0.2, 2.8);
+      jamb(s * (G.sideOpen[1] + 0.1), 0.2, 2.8);
       // open side doors
       const dx = s * G.sideOpen[0];
-      b.add('woodLight', box(0.1, 2.8, 0.8, dx + s * 0.05, gY + 1.4, wz - 0.45));
-      b.add('woodLight', box(0.1, 2.8, 0.8, s * G.sideOpen[1] - s * 0.05, gY + 1.4, wz - 0.45));
+      leaf(dx + s * 0.05, 0.1, 0.8, 2.8, wz - 0.45, 'doorPanel');
+      leaf(s * G.sideOpen[1] - s * 0.05, 0.1, 0.8, 2.8, wz - 0.45, 'doorPanel');
       // open central door leaves
-      b.add('woodLight', box(0.14, 3.6, 1.55, s * (G.centerHalf - 0.07), gY + 1.8, wz - 0.85));
+      leaf(s * (G.centerHalf - 0.07), 0.14, 1.55, 3.6, wz - 0.85, 'doorGate');
     }
-    seg(-G.centerHalf, G.centerHalf, 3.6, wallH + 0.6, 'wood');
+    seg(-G.centerHalf, G.centerHalf, 3.6, 4.0, 'woodDeep');
+    seg(-G.centerHalf, G.centerHalf, 4.0, wallH + 0.6, 'plaster');
     // close the facade up to the underside of the roofs (was open void between wall top and rafters)
-    seg(-3.3, 3.3, wallH + 0.6, 6.9, 'wood');
-    for (const s of [-1, 1]) seg(s * 3.3, s * G.x1, 3.8, 5.8, 'wood');
+    seg(-3.3, 3.3, wallH + 0.6, 6.9, 'plaster');
+    for (const s of [-1, 1]) seg(s * 3.3, s * G.x1, 3.8, 5.8, 'plaster');
     // gate-hall side walls between front and back columns (same dado / plaster system as the corridors)
     for (const s of [-1, 1]) wallRun(b, 'z', s * 7.85, G.backCols, G.frontCols, gY, gY + 3.8, 0.3, false);
     // door frame stone lintel & threshold
@@ -326,10 +344,22 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     for (const x of [-4.2, 4.2]) for (const z of [-9.8, -12.2]) column(b, x, hY, z, 5.4, 0.22, z > -10 ? { couplet: x > 0 ? 'coupletZ' : 'coupletY' } : {});
     const wt = 0.36;
     // side + back masonry walls up to the upper eave band
-    for (const s of [-1, 1]) b.add('masonry', box(wt, 6.1, H.front - H.back, s * (H.x1 - wt / 2), hY + 3.05, (H.front + H.back) / 2));
-    b.add('masonry', box(H.x1 - H.x0, 6.1, wt, 0, hY + 3.05, H.back + wt / 2));
+    // (same wall system as everywhere else: brick dado to 1.55 m, stone moulding, plaster above)
+    const DADO = 1.55;
+    const hallWall = (w: number, d: number, x: number, z: number, y0: number, y1: number) => {
+      b.add('plasterHall', box(w - 0.02, y1 - y0, d - 0.02, x, hY + (y0 + y1) / 2, z));
+    };
+    for (const s of [-1, 1]) {
+      const x = s * (H.x1 - wt / 2), zc = (H.front + H.back) / 2, len = H.front - H.back;
+      b.add('masonry', box(wt, DADO, len, x, hY + DADO / 2, zc));
+      b.add('plinth', box(wt + 0.04, 0.08, len + 0.04, x, hY + DADO + 0.04, zc), false);
+      hallWall(wt, len, x, zc, DADO + 0.08, 6.1);
+    }
+    b.add('masonry', box(H.x1 - H.x0, DADO, wt, 0, hY + DADO / 2, H.back + wt / 2));
+    b.add('plinth', box(H.x1 - H.x0 + 0.04, 0.08, wt + 0.04, 0, hY + DADO + 0.04, H.back + wt / 2), false);
+    hallWall(H.x1 - H.x0, wt, 0, H.back + wt / 2, DADO + 0.08, 6.1);
     // infill up to the underside of the upper roof — wall tops stopped at hY+6.1 and left a see-through slit
-    b.add('masonry', box(H.x1 - H.x0, 1.3, wt, 0, hY + 6.1 + 0.65 - 0.1, H.back + wt / 2));
+    hallWall(H.x1 - H.x0, wt, 0, H.back + wt / 2, 6.0, 7.3);
     b.add('wood', box(H.x1 - H.x0, 1.3, 0.3, 0, hY + 6.1 + 0.65 - 0.1, H.front));
     // front wall: lattice door bays (central bay doors are separate, hinged)
     for (let i = 0; i < H.cols.length - 1; i++) {
@@ -342,7 +372,9 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
         const g = new THREE.PlaneGeometry(lw - 0.03, 3.4);
         g.translate(xa + lw * (k + 0.5), hY + 1.7, H.front + 0.02);
         b.add('door', g, false);
-        b.add('wood', box(lw, 3.4, 0.08, xa + lw * (k + 0.5), hY + 1.7, H.front - 0.04), false);
+        // backing: deep-stained core + the panelled leaf face toward the hall interior (was coarse, horizontal world-UV wood)
+        b.add('woodDeepV', box(lw, 3.4, 0.08, xa + lw * (k + 0.5), hY + 1.7, H.front - 0.04), false);
+        b.add('doorPanel', new THREE.PlaneGeometry(lw - 0.03, 3.4).rotateY(Math.PI).translate(xa + lw * (k + 0.5), hY + 1.7, H.front - 0.082), false);
       }
     }
     // transom band, upper wood band
@@ -394,7 +426,8 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
       const g = new THREE.PlaneGeometry(w - 0.02, 3.3);
       g.translate(-s * w / 2, 1.65, 0);
       const leaf = new THREE.Mesh(g, mats.door);
-      const back = new THREE.Mesh(box(w - 0.02, 3.3, 0.07, -s * w / 2, 1.65, -0.05), mats.wood);
+      // back face: the same panelled leaf (own UVs 0–1 over the whole face, grain vertical) instead of coarse world-UV wood
+      const back = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, 3.3, 0.07).translate(-s * w / 2, 1.65, -0.05), mats.doorPanel);
       leaf.castShadow = back.castShadow = true;
       pivot.add(leaf, back);
       hallFold.content.add(pivot);
@@ -438,7 +471,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
   };
   const lanterns = buildLanterns(mats, root, mobile, anchor);
 
-  return { root, folds, hallDoors, lanterns, burnerTop: burner.top, smokeOrigins: burner.smokeOrigins, incenseTips: burner.tips, lightIncense: burner.lightIncense, shrine, hallContent, bell, hallA };
+  return { root, folds, hallDoors, lanterns, burnerTop: burner.top, smokeOrigins: burner.smokeOrigins, hallSmokeOrigins: shrine.censerSmoke, incenseTips: burner.tips, lightIncense: burner.lightIncense, shrine, hallContent, bell, hallA };
 }
 
 function addRoofGableOnly(b: Builder, x: number, y: number, zc: number, ridgeY: number, eaveY: number, d: number) {

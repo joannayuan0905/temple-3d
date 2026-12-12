@@ -84,6 +84,9 @@ interface Body {
   q: THREE.Quaternion; w: THREE.Vector3;
   still: number;
   contact: boolean;
+  /** simulation clock of the last audible floor hit (debounce) */
+  lastHit: number;
+  hits: number;
 }
 
 const _r = new THREE.Vector3(), _vp = new THREE.Vector3(), _j = new THREE.Vector3(), _tmp = new THREE.Vector3(), _tmp2 = new THREE.Vector3();
@@ -95,6 +98,9 @@ export class Jiaobei {
   state: 'idle' | 'flying' | 'result' = 'idle';
   last: TossResult | null = null;
   onResult: ((r: TossResult) => void) | null = null;
+  /** a block hit the floor: strength 0–1 (impact speed), stereo position −1…1 (toward the left/right of the hall), block index */
+  onImpact: ((strength: number, pan: number, index: number) => void) | null = null;
+  private clock = 0;
   private samples: THREE.Vector3[];
   private invI: THREE.Vector3;
   private t0 = 0;
@@ -119,7 +125,7 @@ export class Jiaobei {
       mesh.name = 'jiaobei';
       mesh.castShadow = false; mesh.receiveShadow = true;
       this.group.add(mesh);
-      this.bodies.push({ mesh, x: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), still: 0, contact: false });
+      this.bodies.push({ mesh, x: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), still: 0, contact: false, lastHit: -1, hits: 0 });
     }
     parent.add(this.group);
     this.reset();
@@ -138,6 +144,8 @@ export class Jiaobei {
   toss(origin: THREE.Vector3, dir: THREE.Vector3) {
     this.retries = 0;
     this.t0 = performance.now();
+    this.clock = 0;
+    for (const b of this.bodies) { b.lastHit = -1; b.hits = 0; }
     this.last = null;
     this.origin.copy(origin); this.dir.copy(dir).setY(0).normalize();
     this.launch();
@@ -180,7 +188,8 @@ export class Jiaobei {
   }
 
   private step(h: number) {
-    for (const b of this.bodies) {
+    this.clock += h;
+    for (const [bi, b] of this.bodies.entries()) {
       // floor under this block (cushion tops are flat, so one lookup at the centre is enough)
       const floorY = this.floorAt ? this.floorAt(b.x.x, b.x.z) : this.floorY;
       b.v.y -= G * h;
@@ -189,7 +198,7 @@ export class Jiaobei {
       _dq.set(b.w.x * h * 0.5, b.w.y * h * 0.5, b.w.z * h * 0.5, 0).multiply(b.q);
       b.q.set(b.q.x + _dq.x, b.q.y + _dq.y, b.q.z + _dq.z, b.q.w + _dq.w).normalize();
       // contacts with the floor
-      let deepest = 0;
+      let deepest = 0, impact = 0;
       b.contact = false;
       for (let iter = 0; iter < 2; iter++) {
         for (const s of this.samples) {
@@ -202,6 +211,7 @@ export class Jiaobei {
           _vp.crossVectors(b.w, _r).add(b.v);
           const vn = _vp.y;
           if (vn >= 0) continue;
+          if (iter === 0 && -vn > impact) impact = -vn;
           const n = _j.set(0, 1, 0);
           const e = vn < -0.45 ? 0.32 : 0;
           const jn = -(1 + (iter === 0 ? e : 0)) * vn / this.kAlong(b, _r, n);
@@ -218,6 +228,12 @@ export class Jiaobei {
         }
       }
       if (deepest > 0) b.x.y += deepest * 0.8;
+      // an audible knock: a real impact, not resting contact, at most one per block every 70 ms
+      // (the first landing of each block is the "叩"; its later bounces only sound if they are still hard)
+      if (impact > (b.hits ? 1.0 : 0.4) && this.clock - b.lastHit > 0.07) {
+        b.lastHit = this.clock; b.hits++;
+        this.onImpact?.(Math.min(1, impact / 2.6) * (b.hits > 1 ? 0.6 : 1), Math.max(-1, Math.min(1, b.x.x / 3)), bi);
+      }
       if (b.contact) {
         // rolling resistance / air drag near the floor so it settles instead of rocking forever
         b.w.multiplyScalar(Math.exp(-h * 3.2));

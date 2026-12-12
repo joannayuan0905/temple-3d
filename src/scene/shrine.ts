@@ -18,6 +18,7 @@ export interface Shrine {
   flames: THREE.Vector3[];   // candle flame positions (world, before fold transform)
   bounds: { x0: number; x1: number; z0: number; z1: number }[]; // collision footprints
   altar: { ty1: number; tz1: number; ty2: number; tz2: number }; // table tops (y) and centres (z)
+  censerSmoke: THREE.Vector3[]; // where the two thin wisps leave the main censer's incense (world, pre-fold = final)
 }
 
 
@@ -250,9 +251,11 @@ export function buildShrine(b: Builder, content: THREE.Group, _mats: Mats, hY: n
     const x = s * 0.55, z = tz1 - 0.1;
     b.add('gilt', lathe([[0, 0], [0.06, 0], [0.085, 0.06], [0.09, 0.12], [0.06, 0.2], [0.035, 0.26], [0.05, 0.3], [0, 0.3]], 14, x, ty1, z), false);
   }
-  // lower table: small incense pot (offerings, tea and the 筊 plate: hallA.ts; 筊杯 are interactive: jiaobei.ts)
-  b.add('bronze', lathe([[0, 0], [0.07, 0], [0.09, 0.05], [0.09, 0.09], [0.1, 0.1], [0, 0.1]], 16, 0, ty2, tz2 + 0.1), false);
-  // (拜墊, 跪凳 and the 忠義千秋 匾 are part of the Direction A hall layout in hallA.ts)
+  // lower table: no second censer — the one 主爐 on the 頂桌 serves the whole hall; the 下桌 carries offerings, tea, the 筊 plate
+  // and a small oil lamp (hallA.ts; 筊杯 are interactive: jiaobei.ts)
+  // (拜墊, 斜式跪凳 and the 浩氣長存 匾 are part of the Direction A hall layout in hallA.ts)
+  // incense planted in the main censer (interior.ts) ends ≈ ty1 + 0.55; two wisps leave from the two densest spots
+  const censerSmoke = [new THREE.Vector3(-0.045, ty1 + 0.55, tz1 + 0.03), new THREE.Vector3(0.06, ty1 + 0.55, tz1 + 0.08)];
 
   // ---- lights: soft key from the niche lip + contour light behind the figure ----
   const key = new THREE.SpotLight('#ffd3a0', 0, 6, 0.5, 0.9, 1.4);
@@ -267,5 +270,5 @@ export function buildShrine(b: Builder, content: THREE.Group, _mats: Mats, hY: n
     { x0: -tW1 / 2 - 0.1, x1: tW1 / 2 + 0.1, z0: tz1 - 0.42, z1: tz1 + 0.42 },
     { x0: -tW2 / 2 - 0.1, x1: tW2 / 2 + 0.1, z0: tz2 - 0.42, z1: tz2 + 0.45 },
   ];
-  return { statue, key, rim, flames, bounds, altar: { ty1, tz1, ty2, tz2 } };
+  return { statue, key, rim, flames, bounds, altar: { ty1, tz1, ty2, tz2 }, censerSmoke };
 }

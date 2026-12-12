@@ -18,7 +18,7 @@ import type { AltarInfo } from './interior';
 
 type Box = { x0: number; x1: number; z0: number; z1: number };
 /** A raised flat pad on the floor (拜墊 / 跪凳) — used by the 筊 physics as floor height. */
-export interface Pad { x: number; z: number; rot: number; hw: number; hd: number; top: number }
+export interface Pad { x: number; z: number; rot: number; hw: number; hd: number; top: number; /** rise per metre along the pad's local +z (toward the worshipper), 0 = flat */ slope?: number }
 export interface HallA {
   bounds: Box[];
   flames: THREE.Vector3[];
@@ -151,13 +151,50 @@ export function buildHallA(b: Builder, content: THREE.Group, hY: number, altar: 
       b.add('gilt', new THREE.TorusGeometry(0.1, 0.005, 4, 20).rotateX(Math.PI / 2).translate(c.x, floor + 0.124, c.z), false);
       pads.push({ x: c.x, z: c.z, rot: c.r, hw: cw / 2 + 0.02, hd: cd / 2 + 0.02, top: floor + 0.12 });
     }
-    // 跪凳: low wooden kneeling bench with a padded top, slightly off the axis
-    const kx = 0.08, kz = -8.5, kr = deg(-2), kH = 0.222;
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add('wood', rbox(0.05, 0.16, 0.05, kx + sx * 0.34, floor + 0.08, kz + sz * 0.11, kr), false);
-    b.add('wood', worldUV(rbox(0.8, 0.04, 0.3, kx, floor + 0.18, kz, kr)));
-    b.add('cloth', rbox(0.66, 0.022, 0.2, kx, floor + 0.211, kz, kr), false);             // worn dark-red pad
-    pads.push({ x: kx, z: kz, rot: kr, hw: 0.4, hd: 0.15, top: floor + kH });
-    bounds.push({ x0: kx - 0.42, x1: kx + 0.42, z0: kz - 0.17, z1: kz + 0.17 });
+    // 斜式跪凳 (the old-temple kneeler): 前低後高 — the low edge faces the altar (local −z), the high edge is toward the
+    // worshipper (local +z). 66 cm wide × 38 cm deep, 14 cm at the front → 22 cm at the back (12° slope), a deep-stained
+    // wooden box under a thick, round-edged dark-red leather cushion.
+    {
+      const kx = 0.08, kz = -8.5, kr = deg(-2);
+      const KW = 0.66, KD = 0.38, F = 0.14, TILT = deg(12), tn = Math.tan(TILT);
+      const CUSH = 0.056;                                   // cushion thickness (bevelled slab)
+      const yTop = (v: number) => F + (v + KD / 2) * tn;     // top surface of the cushion at local depth v
+      const yBox = (v: number) => yTop(v) - CUSH;            // underside of the cushion = top of the wooden box
+      const place = (g: THREE.BufferGeometry) => g.rotateY(kr).translate(kx, floor, kz);
+      // side boards (trapezoids in the z–y plane, 3.5 cm thick)
+      for (const sx of [-1, 1]) {
+        const sh = new THREE.Shape();
+        sh.moveTo(-KD / 2, 0); sh.lineTo(KD / 2, 0); sh.lineTo(KD / 2, yBox(KD / 2)); sh.lineTo(-KD / 2, yBox(-KD / 2)); sh.closePath();
+        const g = new THREE.ExtrudeGeometry(sh, { depth: 0.035, bevelEnabled: false }); // shape x → local z, extrude z → local x
+        g.rotateY(-Math.PI / 2).translate(sx * (KW / 2 - 0.045) + (sx > 0 ? 0.035 : 0), 0, 0);
+        b.add('woodDeepV', worldUV(place(g)), false);
+      }
+      // front (low) and back (high) boards + a toe-kick moulding
+      const fh = yBox(-KD / 2 + 0.02), bh = yBox(KD / 2 - 0.02);
+      b.add('woodDeep', worldUV(place(new THREE.BoxGeometry(KW - 0.01, fh, 0.035).translate(0, fh / 2, -KD / 2 + 0.0175))), false);
+      b.add('woodDeep', worldUV(place(new THREE.BoxGeometry(KW - 0.01, bh, 0.035).translate(0, bh / 2, KD / 2 - 0.0175))), false);
+      b.add('woodDeep', worldUV(place(new THREE.BoxGeometry(KW + 0.03, 0.022, KD + 0.03).translate(0, 0.011, 0))), false);
+      // cushion: rounded rectangle, bevelled so the edge is a plump roll, tilted to the box top
+      const cw = KW + 0.02 - 0.04, cd = (KD + 0.02) / Math.cos(TILT) - 0.04, rr = 0.05;
+      const sh = new THREE.Shape();
+      sh.moveTo(-cw / 2 + rr, -cd / 2);
+      sh.lineTo(cw / 2 - rr, -cd / 2); sh.quadraticCurveTo(cw / 2, -cd / 2, cw / 2, -cd / 2 + rr);
+      sh.lineTo(cw / 2, cd / 2 - rr); sh.quadraticCurveTo(cw / 2, cd / 2, cw / 2 - rr, cd / 2);
+      sh.lineTo(-cw / 2 + rr, cd / 2); sh.quadraticCurveTo(-cw / 2, cd / 2, -cw / 2, cd / 2 - rr);
+      sh.lineTo(-cw / 2, -cd / 2 + rr); sh.quadraticCurveTo(-cw / 2, -cd / 2, -cw / 2 + rr, -cd / 2);
+      const cg = new THREE.ExtrudeGeometry(sh, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.022, bevelSize: 0.02, bevelSegments: 4, curveSegments: 8 });
+      cg.translate(0, 0, -0.012 / 2).rotateX(-Math.PI / 2); // thickness → +y, centred
+      cg.rotateX(-TILT);                                      // rises toward +z
+      cg.translate(0, yTop(0) - CUSH / 2, 0);
+      b.add('leather', place(cg), false);
+      // two small button tufts on the cushion
+      for (const bx of [-0.17, 0.17]) {
+        const v = 0.0;
+        b.add('gilt', place(new THREE.SphereGeometry(0.012, 8, 6).scale(1, 0.5, 1).translate(bx, yTop(v) + 0.002, v)), false);
+      }
+      pads.push({ x: kx, z: kz, rot: kr, hw: KW / 2 + 0.02, hd: KD / 2 + 0.02, top: floor + yTop(0), slope: tn });
+      bounds.push({ x0: kx - 0.37, x1: kx + 0.37, z0: kz - 0.22, z1: kz + 0.22 });
+    }
   }
 
   // ⑤ 下桌: seven offerings at different heights, deliberately uneven (left → right facing the altar)
@@ -192,7 +229,15 @@ export function buildHallA(b: Builder, content: THREE.Group, hY: number, altar: 
     P(new THREE.SphereGeometry(r, 12, 9).scale(1, 0.92, 1).translate(x, T + 0.026 + r * 0.92 + 0.068, z), 'orange');
     P(new THREE.ConeGeometry(0.012, 0.05, 3).scale(1, 1, 0.3).rotateZ(1.2).translate(x + 0.02, T + 0.026 + 0.068 + r * 1.85, z), 'orangeLeaf');
   }
-  // (centre: small incense pot, shrine.ts / interior.ts)
+  // d 小油燈: the 下桌 has no second censer — a small brass oil lamp (one flame) sits at the centre to balance the offerings
+  {
+    const x = -0.09, z = Z + 0.04;
+    b.add('bronze', lathe([[0, 0], [0.05, 0], [0.05, 0.01], [0.016, 0.03], [0.012, 0.085], [0.03, 0.095], [0, 0.095]], 14, x, T, z), false);
+    P(lathe([[0, 0], [0.026, 0], [0.04, 0.03], [0.042, 0.055], [0.038, 0.056], [0.034, 0.03], [0, 0.012]], 14, x, T + 0.095, z), 'glass');
+    P(cyl(0.036, 0.036, 0.003, x, T + 0.135, z, 12), 'brass');
+    b.add('candle', new THREE.ConeGeometry(0.009, 0.036, 8).translate(x, T + 0.157, z), false);
+    flames.push(new THREE.Vector3(x, T + 0.16, z));
+  }
   // e 紅龜粿 on a leaf, porcelain plate
   {
     const x = 0.3, z = Z - 0.13;

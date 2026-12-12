@@ -6,7 +6,7 @@ import { buildTemple, type FoldGroup } from './scene/temple';
 import { buildFlora } from './scene/flora';
 import { createFloorplanTexture, createFloorplanPlane } from './scene/floorplan';
 import { createSky, createHills, createLights, MOODS, blendMood, cloneMood, type Mood } from './scene/env';
-import { createSmoke } from './scene/smoke';
+import { createSmoke, SMOKE_INDOOR } from './scene/smoke';
 import { worldUV } from './scene/geo';
 import { createPost } from './post';
 import { SCROLL_KEYFRAMES, sampleScrollCamera, getIntroCamera, INTRO_DRAW, INTRO_END, type CamSample } from './tour';
@@ -45,8 +45,8 @@ async function loadFonts() {
   try {
     await Promise.race([
       Promise.all([
-        document.fonts.load('48px "LXGW WenKai TC"', '檐下清風留古意爐前細煙證初心合境平安清淨靜心神恩廣被靜檐平面圖比例一二三四五甲乙丙丁戊己正殿月台天公爐廟埕三川門石階東西廊北公尺十圖燕尾脊紅燈籠心安處單位台灣廟宇導覽'),
-        document.fonts.load('700 48px "LXGW WenKai TC"', '檐下清風留古意爐前細煙證初心合境平安清淨靜心三川門廟埕天公爐正殿神桌台灣廟宇導覽'),
+        document.fonts.load('48px "LXGW WenKai TC"', '檐下清風留古意爐前細煙證初心合境平安清淨靜心神恩廣被靜檐武聖廟千秋義氣浩氣長存平面圖比例一二三四五甲乙丙丁戊己正殿月台天公爐廟埕三川門石階東西廊北公尺十圖燕尾脊紅燈籠心安處單位台灣廟宇導覽'),
+        document.fonts.load('700 48px "LXGW WenKai TC"', '檐下清風留古意爐前細煙證初心合境平安清淨靜心武聖廟千秋義氣浩氣長存三川門廟埕天公爐正殿神桌台灣廟宇導覽'),
       ]),
       new Promise(r => setTimeout(r, 2600)),
     ]);
@@ -114,8 +114,11 @@ async function boot() {
   const hills = createHills();
   scene.add(hills.group);
   const lights = createLights(scene, mobile);
-  const smoke = createSmoke(temple.smokeOrigins, mobile ? 200 : 450);
+  const smoke = createSmoke(temple.smokeOrigins, mobile ? 100 : 225);
   scene.add(smoke.points);
+  // 正殿 主爐: two thin, still-air wisps, about half as opaque as the 天公爐's
+  const hallSmoke = createSmoke(temple.hallSmokeOrigins, mobile ? 70 : 130, SMOKE_INDOOR);
+  scene.add(hallSmoke.points);
 
   const post = createPost(renderer, mobile);
   performance.mark('post');
@@ -282,7 +285,8 @@ async function boot() {
   jiaobei.floorAt = (x, z) => {
     for (const p of pads) {
       const dx = x - p.x, dz = z - p.z, c = Math.cos(p.rot), s = Math.sin(p.rot);
-      if (Math.abs(dx * c - dz * s) < p.hw && Math.abs(dx * s + dz * c) < p.hd) return p.top;
+      const u = dx * c - dz * s, v = dx * s + dz * c;
+      if (Math.abs(u) < p.hw && Math.abs(v) < p.hd) return p.top + (p.slope ?? 0) * v;
     }
     return floorY;
   };
@@ -291,8 +295,11 @@ async function boot() {
   const tossBody = document.getElementById('toss-body')!;
   const tossStatus = document.getElementById('toss-status')!;
   let tossW = 0, tossOpen = false;
+  // 筊 knock on the floor (synced to the physics contact) and the verdict tail, both on the always-on interaction bus
+  jiaobei.onImpact = (strength, pan) => ambience.playJiaobeiClack(strength, pan);
   function startToss() {
     if (jiaobei.state === 'flying') return;
+    ambience.unlock(); // inside the tap / key press: the knocks must be audible on the first toss
     tossCard.hidden = true;
     tossOpen = true;
     body.classList.add('tossing');
@@ -314,6 +321,7 @@ async function boot() {
     if (resetBlocks || jiaobei.state !== 'flying') jiaobei.reset();
   }
   jiaobei.onResult = (r: TossResult) => {
+    ambience.playJiaobeiResult(r.verdict);
     const t = VERDICT_TEXT[r.verdict];
     tossTitle.textContent = t.title;
     tossBody.textContent = t.body;
@@ -357,6 +365,7 @@ async function boot() {
     toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 5200);
   }
   function offerIncense() {
+    ambience.playIncense();
     temple.lightIncense();
     incenseBoost = 1;
     showToast(INCENSE_LINES[Math.min(incenseCount, INCENSE_LINES.length - 1)]);
@@ -490,7 +499,8 @@ async function boot() {
     interact: () => interact(nearAct()),
     /** first-person, standing just inside the 正殿 door facing the 關聖帝君 shrine (龍邊 on the right) */
     hallView: () => { if (mode !== 'explore') enterExplore(true); fp.teleport(0, -7.95, 0, 0.12); return fp.state; },
-    audio: () => ({ state: ambience.ctx?.state ?? 'none', ambience: ambience.enabled }),
+    audio: () => ({ state: ambience.ctx?.state ?? 'none', ambience: ambience.enabled, stats: { ...ambience.stats }, lastError: ambience.lastError }),
+    shake: () => ambience.playFortuneShake(),
   };
 
   function moodAt(intro: number, p: number) {
@@ -539,7 +549,8 @@ async function boot() {
     for (const { mesh } of L.meshes) mesh.instanceMatrix.needsUpdate = true;
     cordM.forEach((m, i) => L.cord.setMatrixAt(i, m));
     L.cord.instanceMatrix.needsUpdate = true;
-    smoke.uniforms.uAmount.value = smooth(t, 5.0, 6.6) * (1 + 0.8 * incenseBoost);
+    smoke.uniforms.uAmount.value = smooth(t, 5.0, 6.6) * (1 + 0.25 * incenseBoost);
+    hallSmoke.uniforms.uAmount.value = smooth(t, 5.0, 6.6);
   }
 
   function resize() {
@@ -549,6 +560,7 @@ async function boot() {
     const s = renderer.getDrawingBufferSize(new THREE.Vector2());
     post.setSize(s.x, s.y);
     smoke.uniforms.uScale.value = s.y * 0.9;
+    hallSmoke.uniforms.uScale.value = s.y * 0.9;
   }
   addEventListener('resize', resize);
   resize();
@@ -608,6 +620,8 @@ async function boot() {
     sky.uniforms.uTime.value = time;
     smoke.uniforms.uTime.value = time;
     smoke.uniforms.uSpeed.value = reduced ? 0.6 : 1;
+    hallSmoke.uniforms.uTime.value = time;
+    hallSmoke.uniforms.uSpeed.value = reduced ? 0.6 : 1;
     post.uniforms.uTime.value = time;
 
     // ---- scroll targets + damping ----
@@ -670,6 +684,7 @@ async function boot() {
     temple.shrine.statue.visible = tFold > 3.0;
     mats.candle.emissiveIntensity = 1.7 * interiorOn * candle;
     smoke.uniforms.uColor.value.copy(mood.smoke);
+    hallSmoke.uniforms.uColor.value.copy(mood.smoke);
     scene.environmentIntensity = mood.env * realW;
     post.uniforms.uExposure.value = mood.exposure;
     post.uniforms.uToneMix.value = mood.toneMix;
