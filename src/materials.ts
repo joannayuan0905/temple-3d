@@ -172,8 +172,6 @@ export interface Mats {
   lantern: THREE.MeshStandardMaterial[];
   lanternCap: THREE.MeshStandardMaterial;
   tassel: THREE.MeshStandardMaterial;
-  plaqueHall: THREE.MeshStandardMaterial;
-  plaqueGate: THREE.MeshStandardMaterial;
   bark: THREE.MeshStandardMaterial;
   leaf: THREE.MeshStandardMaterial;
   bamboo: THREE.MeshStandardMaterial;
@@ -188,7 +186,6 @@ export interface Mats {
   // 正殿 Direction A
   propAtlas: THREE.MeshStandardMaterial;     // small props + calligraphy labels (one draw call)
   lampWall: THREE.MeshStandardMaterial;      // 光明燈 dot-matrix wall (emissive)
-  plaqueZY: THREE.MeshStandardMaterial;      // 忠義千秋 匾
   coupletZ: THREE.MeshStandardMaterial;      // 忠貫日月
   coupletY: THREE.MeshStandardMaterial;      // 義薄雲天
   valance: THREE.MeshStandardMaterial;       // 八仙彩
@@ -235,7 +232,6 @@ export function createMaterials(mobile: boolean): Mats {
   ea.map.repeat.set(0.125, 0.125); ea.normal.repeat.set(0.125, 0.125);
   bk.map.repeat.set(0.6, 0.6); bk.normal.repeat.set(0.6, 0.6);
   const cp1 = T.couplet('檐下清風留古意'), cp2 = T.couplet('爐前細煙證初心');
-  const pqH = T.plaque('千秋義氣'), pqG = T.plaque('武聖廟');
   const dwH = T.deepWood(false, ts), dwV = T.deepWood(true, ts);
   for (const t of [dwH.map, dwH.normal, dwV.map, dwV.normal]) t.repeat.set(1.1, 1.1);
   const pdGate = T.panelDoor(mobile ? 256 : 440, mobile ? 596 : 1024, true);
@@ -245,7 +241,6 @@ export function createMaterials(mobile: boolean): Mats {
   const ashBed = T.ashBed(mobile ? 256 : 512);
   const lw = mobile ? T.lampWall(26, 12, 512, 384) : T.lampWall(26, 12, 1024, 768);
   const cpZ = T.couplet('忠貫日月', 160, 960), cpY = T.couplet('義薄雲天', 160, 960);
-  const pqZY = T.plaque('浩氣長存', 1024, 320, '#4a110c', '#b08a44');
   const pl = T.palaceLanternSkin(mobile ? 256 : 512, mobile ? 128 : 256);
 
   const m: Mats = {
@@ -293,8 +288,6 @@ export function createMaterials(mobile: boolean): Mats {
     }),
     lanternCap: std({ ...P(retile(darkWood, 1, 0.3), 1.0), roughness: 0.85, color: '#4a3528' }),
     tassel: std({ color: '#8a2618', roughness: 0.9, side: THREE.DoubleSide }),
-    plaqueHall: std({ map: pqH.map, normalMap: pqH.normal, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.5 }),
-    plaqueGate: std({ map: pqG.map, normalMap: pqG.normal, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.5 }),
     bark: std({ map: bk.map, color: '#8a7a6a', roughness: 0.95, normalMap: bk.normal, normalScale: new THREE.Vector2(1.5, 1.5) }),
     leaf: std({ color: '#3d4a33', roughness: 0.8, side: THREE.DoubleSide }),
     bamboo: std({ color: '#6f7a4c', roughness: 0.55 }),
@@ -308,7 +301,6 @@ export function createMaterials(mobile: boolean): Mats {
     ashBed: std({ map: ashBed.map, normalMap: ashBed.normal, roughness: 1.0, color: '#ffffff' }),
     propAtlas: std({ map: T.propAtlas(), roughness: 0.74, metalness: 0, color: '#ffffff' }),
     lampWall: std({ map: lw.map, emissiveMap: lw.emis, emissive: new THREE.Color('#ffb054'), emissiveIntensity: 0, roughness: 0.6, color: '#ffffff' }),
-    plaqueZY: std({ map: pqZY.map, normalMap: pqZY.normal, roughness: 0.62, metalness: 0.1, envMapIntensity: 0.6 }),
     coupletZ: std({ map: cpZ.map, normalMap: cpZ.normal, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.5 }),
     coupletY: std({ map: cpY.map, normalMap: cpY.normal, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.5 }),
     valance: std({ map: T.baxianValance(mobile ? 512 : 1024, mobile ? 96 : 192), roughness: 0.9, color: '#ffffff', side: THREE.DoubleSide, normalMap: silk.normal, normalScale: new THREE.Vector2(0.3, 0.3) }),

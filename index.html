@@ -101,7 +101,7 @@
       <article class="sw-card">
         <p class="sw-eyebrow">04 / 05</p>
         <h2 class="ink-h2">正殿</h2>
-        <p>供奉主神關聖帝君的大殿。兩側牆邊是光明燈和籤詩櫃（目前只能參觀，還不能抽籤）。</p>
+        <p>供奉主神關聖帝君的大殿。兩側牆邊是光明燈和籤詩櫃；右側的竹籤筒可以求籤。</p>
       </article>
     </section>
     <section class="sw-chapter sw-finale align-tr" data-chapter="4" id="ch-5">
@@ -112,6 +112,7 @@
         <p>桌上有燭台、香爐、鮮花、水果和三杯茶。可以在這裡擲筊問事。</p>
         <div class="card-actions">
           <button class="sw-btn primary" type="button" data-action="toss">擲筊</button>
+          <button class="sw-btn ghost" type="button" data-action="fortune">求籤</button>
           <button class="sw-btn ghost" type="button" data-action="bell">敲鐘</button>
           <button class="sw-btn ghost" type="button" data-action="orbit">自由逛逛</button>
           <button class="sw-btn ghost" type="button" data-goto="-1">回到開頭</button>
@@ -143,7 +144,7 @@
     <button type="button" data-jump="4">正殿</button>
   </nav>
   <p id="fp-toast" role="status" aria-live="polite"></p>
-  <p id="explore-hint" aria-live="polite"><span class="hint-desk">WASD 移動　·　拖曳／←→ 轉視角　·　Shift 快走　·　E 互動　·　Esc 離開</span><span class="hint-touch">左下搖桿移動　·　拖曳畫面轉視角</span></p>
+  <p id="explore-hint" aria-live="polite"><span class="hint-desk">WASD 移動　·　拖曳／←→ 轉視角　·　Shift 快走　·　E 互動（敲鐘、上香、擲筊、求籤）　·　Esc 離開</span><span class="hint-touch">左下搖桿移動　·　拖曳畫面轉視角</span></p>
   <div id="fp-stick" aria-hidden="true"><i></i></div>
   <button id="fp-act" type="button" hidden><kbd>E</kbd><span>擲筊</span></button>
 
@@ -157,6 +158,42 @@
     </div>
   </div>
   <p id="toss-status" aria-live="polite"></p>
+  <!-- 求籤: 搖籤 → 擲筊請示 → 籤詩 -->
+  <section id="fortune" class="fortune" role="dialog" aria-modal="false" aria-labelledby="fortune-title" hidden>
+    <button id="fortune-close" class="fortune-close" type="button" aria-label="關閉求籤">✕</button>
+    <div id="fortune-step" class="fortune-step">
+      <p id="fortune-title" class="fortune-title">求籤</p>
+      <p id="fortune-msg" class="fortune-msg" aria-live="polite"></p>
+      <ol id="fortune-tries" class="fortune-tries" aria-label="擲筊紀錄"><li></li><li></li><li></li></ol>
+      <div class="fortune-actions">
+        <button id="btn-fortune-toss" class="sw-btn primary" type="button">擲筊請示</button>
+        <button id="btn-fortune-redraw" class="sw-btn primary" type="button" hidden>重新抽籤</button>
+      </div>
+      <p class="fortune-rule">每支籤要擲到一次聖筊才算數；最多擲三次，三次都沒有聖筊，就放回籤筒重新抽。</p>
+    </div>
+    <article id="fortune-slip" class="fortune-slip" hidden>
+      <header class="slip-head">
+        <p class="slip-temple">武聖廟・六十甲子籤</p>
+        <h2 class="slip-no" id="slip-no">第一籤</h2>
+        <p class="slip-meta"><span id="slip-gz" class="slip-gz">甲子</span><span id="slip-luck" class="slip-luck">大吉</span></p>
+      </header>
+      <p id="slip-poem" class="slip-poem" role="text"></p>
+      <section class="slip-explain">
+        <h3>解曰</h3>
+        <p id="slip-explain"></p>
+        <dl class="slip-advice">
+          <div><dt>事業</dt><dd id="slip-career"></dd></div>
+          <div><dt>感情</dt><dd id="slip-love"></dd></div>
+          <div><dt>健康</dt><dd id="slip-health"></dd></div>
+        </dl>
+        <p class="slip-note">籤詩為傳統六十甲子籤，白話為本站撰寫，僅供參考。字型：數位發展部「全字庫正楷體」，依政府資料開放授權條款第 1 版使用。</p>
+      </section>
+      <div class="fortune-actions">
+        <button id="btn-fortune-done" class="sw-btn primary" type="button">收起</button>
+        <button id="btn-fortune-again" class="sw-btn ghost" type="button">再求一籤</button>
+      </div>
+    </article>
+  </section>
 
   <noscript><p class="noscript">這個頁面需要 JavaScript 與 WebGL。</p></noscript>
   <script type="module" src="/src/main.ts"></script>

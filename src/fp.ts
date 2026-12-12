@@ -64,6 +64,7 @@ export function buildColliders(extra: Box[]): Box[] {
   post(L.burner.x, L.burner.z, 0.7); // scaled 天公爐 pedestal (octagon r ≈ 0.53 m) + 0.17 m buffer so the bowl never fills the screen
   post(L.tree.x, L.tree.z, 1.0);
   for (const [x, z] of BAMBOO_CLUMPS.slice(0, 2)) post(x, z, 0.92);
+  for (const [x, z] of L.pots) post(x, z, 0.36);
   b.push(...extra);
   return b;
 }

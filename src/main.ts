@@ -15,6 +15,9 @@ import { FirstPerson, JUMPS, zoneAt, groundY, EYE, type Pose, type Zone } from '
 import { Jiaobei, VERDICT_TEXT, type TossResult } from './jiaobei';
 import { emberU } from './scene/burner';
 import { L } from './layout';
+import { loadKai, KAI_FAMILY } from './kai';
+import { FortuneFlow } from './fortune';
+import { FORTUNE_TUBE } from './scene/fortuneTube';
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, smooth = THREE.MathUtils.smoothstep;
 const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
@@ -56,6 +59,8 @@ async function loadFonts() {
 async function boot() {
   // fonts load in parallel with scene construction (they used to block boot for up to 2.6 s)
   const fontsP = loadFonts().then(() => performance.mark('fonts'));
+  // 楷書 face for the 匾額 canvases + 籤詩 card: the plaques are painted inside buildTemple, so it must be ready first
+  const kaiP = loadKai();
   const nextTask = () => new Promise<void>(r => setTimeout(r, 0)); // let the loading veil paint between heavy sync stages
   const host = document.getElementById('viewport')!;
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -85,6 +90,8 @@ async function boot() {
   const mats = createMaterials(mobile);
   performance.mark('materials');
   await nextTask();
+  const kaiOK = await kaiP;
+  performance.mark('kai');
   const temple = buildTemple(mats, mobile);
   performance.mark('temple');
   scene.add(temple.root);
@@ -238,14 +245,14 @@ async function boot() {
     if (!on) { zoneEl.textContent = ''; actBtn.hidden = true; lastZone = ''; }
   }
   function spawnPose(): Pose { const p = JUMPS[0].pose(); p.fov = fpFov(); return p; }
-  function enterExplore(instant = false) {
+  function enterExplore(instant = false, to?: Pose) {
     if (mode === 'explore') return;
     if (introT < INTRO_END - 0.01) { window.scrollTo(0, center(0)); snapNext = true; introT = INTRO_END; }
     closeToss(true);
     mode = 'explore';
     setExploreUI(true);
     if (instant) { const p = spawnPose(); const d = p.target.clone().sub(p.pos); fp.teleport(p.pos.x, p.pos.z, Math.atan2(d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z))); fp.fov = p.fov; }
-    else fp.enter({ pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov }, spawnPose());
+    else fp.enter({ pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov }, to ?? spawnPose());
     exploreHint.classList.add('show');
     clearTimeout(hintTimer);
     // touch devices keep a compact hint on screen for the whole visit; desktop fades it after 6 s
@@ -256,6 +263,7 @@ async function boot() {
     exploreHint.classList.remove('show');
     document.getElementById('fp-toast')?.classList.remove('show');
     closeToss(true);
+    fortune.close();
     body.classList.add('explore-leaving');
     fp.leave(() => tourPose, () => {
       mode = 'scroll';
@@ -323,6 +331,14 @@ async function boot() {
   jiaobei.onResult = (r: TossResult) => {
     ambience.playJiaobeiResult(r.verdict);
     const t = VERDICT_TEXT[r.verdict];
+    if (fortune.state === 'tossing') {
+      // 求籤 confirmation: the verdict goes to the 籤 panel, not the plain 擲筊 card
+      tossStatus.textContent = `${t.title}：${t.body}`;
+      tossOpen = false;
+      body.classList.remove('tossing');
+      fortune.onToss(r.verdict);
+      return;
+    }
     tossTitle.textContent = t.title;
     tossBody.textContent = t.body;
     tossStatus.textContent = `${t.title}：${t.body}`;
@@ -330,6 +346,66 @@ async function boot() {
     tossCard.dataset.verdict = r.verdict;
   };
   document.getElementById('btn-retoss')!.addEventListener('click', startToss);
+
+  // ---- 求籤: 籤筒 by the 籤詩櫃 (龍邊). shake → walk to the altar → 擲筊請示 (聖筊 confirms; 3 tries) → 籤詩 ----
+  const tube = temple.fortuneTube;
+  const tubeMeshes: THREE.Object3D[] = [];
+  tube.group.traverse(o => { if ((o as THREE.Mesh).isMesh) tubeMeshes.push(o); });
+  const tubeFloor = groundY(FORTUNE_TUBE.x - 0.95, FORTUNE_TUBE.z);
+  /** standing a step west of the 籤筒, looking down into its mouth */
+  const tubePose = (): Pose => ({ pos: new THREE.Vector3(FORTUNE_TUBE.x - 0.95, tubeFloor + EYE, FORTUNE_TUBE.z + 0.1), target: new THREE.Vector3(FORTUNE_TUBE.x, tubeFloor + 0.95, FORTUNE_TUBE.z), fov: fpFov() });
+  /** in front of the 下桌, between the 跪凳 and the table, looking at the floor where the 筊 will land */
+  const altarTossPose = (): Pose => ({ pos: new THREE.Vector3(0.35, groundY(0.35, -8.3) + EYE, -8.3), target: new THREE.Vector3(0.1, floorY, -9.5), fov: fpFov() });
+  let fortunePending: 'draw' | 'toss' | null = null;
+  const fortune = new FortuneFlow({
+    shake: () => {
+      ambience.unlock();
+      ambience.playFortuneShake(1.5);
+      if (mode === 'explore' && fp.state === 'on') fp.lookAtPoint(tube.mouthWorld());
+      return tube.shake(1.6);
+    },
+    toss: () => {
+      ambience.unlock();
+      if (mode === 'explore') fortunePending = 'toss'; // walk to the altar first (tick), then throw
+      else startToss();
+    },
+    reset: () => {
+      fortunePending = null;
+      tube.reset();
+      if (jiaobei.state !== 'flying') jiaobei.reset();
+      tossOpen = false;
+      body.classList.remove('tossing');
+    },
+    onOpen: open => {
+      body.classList.toggle('fortune-open', open);
+      if (open) { tossCard.hidden = true; exploreHint.classList.remove('show'); }
+    },
+  });
+  /** start 求籤 from anywhere: glide / walk to the 籤筒 first if needed */
+  function startFortune() {
+    if (fortune.state === 'shaking' || fortune.state === 'tossing') return;
+    closeToss(true);
+    const p = tubePose();
+    if (mode !== 'explore') { enterExplore(false, p); fortunePending = 'draw'; return; }
+    if (fp.state === 'on' && Math.hypot(fp.pos.x - p.pos.x, fp.pos.z - p.pos.z) < 1.0) { void fortune.start(); return; }
+    fortunePending = 'draw';
+    if (fp.state === 'on') fp.jump(p);
+  }
+  /** pending walks of the 求籤 flow, resolved once the first-person camera has arrived */
+  function fortuneTick() {
+    if (!fortunePending || mode !== 'explore' || fp.state !== 'on') return;
+    if (fortunePending === 'draw') {
+      const p = tubePose();
+      if (Math.hypot(fp.pos.x - p.pos.x, fp.pos.z - p.pos.z) > 1.0) { fp.jump(p); return; }
+      fortunePending = null;
+      void fortune.start();
+    } else {
+      const p = altarTossPose();
+      if (Math.hypot(fp.pos.x - p.pos.x, fp.pos.z - p.pos.z) > 0.6) { fp.jump(p); return; }
+      fortunePending = null;
+      startToss();
+    }
+  }
   document.getElementById('btn-toss-close')!.addEventListener('click', () => closeToss(true));
 
   document.querySelectorAll<HTMLElement>('[data-action]').forEach(el => el.addEventListener('click', () => {
@@ -337,10 +413,11 @@ async function boot() {
     if (a === 'bell') ringBell();
     if (a === 'toss') startToss();
     if (a === 'orbit') enterExplore();
+    if (a === 'fortune') startFortune();
   }));
 
   // ---- interactions: what is within reach in first person ----
-  type Act = 'bell' | 'toss' | 'incense' | null;
+  type Act = 'bell' | 'toss' | 'incense' | 'fortune' | null;
   const bellPos = temple.bell.pos;
   function nearAct(): Act {
     if (mode !== 'explore' || fp.state !== 'on') return null;
@@ -348,6 +425,7 @@ async function boot() {
     if (Math.hypot(p.x - bellPos.x, p.z - bellPos.z) < 1.9) return 'bell';
     if (Math.abs(p.x) < 2.6 && p.z < -8.0 && p.z > altar.tz2 && groundY(p.x, p.z) > 0.9) return 'toss';
     if (Math.hypot(p.x - L.burner.x, p.z - L.burner.z) < 1.8) return 'incense';
+    if (Math.hypot(p.x - FORTUNE_TUBE.x, p.z - FORTUNE_TUBE.z) < 1.7) return 'fortune';
     return null;
   }
   // ---- 上香: plant three lit sticks, a little more smoke, a warm line of text ----
@@ -371,18 +449,26 @@ async function boot() {
     showToast(INCENSE_LINES[Math.min(incenseCount, INCENSE_LINES.length - 1)]);
     incenseCount++;
   }
-  function interact(a: Act) { if (a === 'bell') ringBell(); else if (a === 'toss') startToss(); else if (a === 'incense') offerIncense(); }
+  function interact(a: Act) {
+    // mid-求籤, E / the action button always advances the flow (擲筊請示 / 再擲一次)
+    if (fortune.awaitingToss) { fortune.requestToss(); return; }
+    if (fortune.state === 'shaking' || fortune.state === 'tossing') return;
+    if (a === 'bell') ringBell(); else if (a === 'toss') startToss(); else if (a === 'incense') offerIncense(); else if (a === 'fortune') startFortune();
+  }
   actBtn.addEventListener('click', () => interact(nearAct()));
 
   // click / tap on the bell or the 筊 blocks (tour and first person)
   const ray = new THREE.Raycaster();
-  const pickables = [temple.bell.mesh, ...jiaobei.bodies.map(b => b.mesh)];
+  const pickables: THREE.Object3D[] = [temple.bell.mesh, ...jiaobei.bodies.map(b => b.mesh)];
   function pick(cx: number, cy: number) {
     const r = renderer.domElement.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
     const hit = ray.intersectObjects(pickables, false)[0];
     if (!hit || hit.distance > 12) return;
-    if (hit.object === temple.bell.mesh) ringBell(); else startToss();
+    if (hit.object === temple.bell.mesh) ringBell();
+    else if (tubeMeshes.includes(hit.object)) startFortune();
+    else if (fortune.awaitingToss) fortune.requestToss();
+    else if (!fortune.open) startToss();
   }
   fp.onTap = pick;
   {
@@ -422,7 +508,7 @@ async function boot() {
     const t = e.target as Element | null;
     if (t && typeof (t as Element).closest === 'function' && t.closest('input,textarea')) return;
     const k = e.key.toLowerCase();
-    if (k === 'escape') { if (tossOpen) closeToss(true); else if (mode === 'explore') exitExplore(); }
+    if (k === 'escape') { if (fortune.open) fortune.close(); else if (tossOpen) closeToss(true); else if (mode === 'explore') exitExplore(); }
     else if (k === 'e' && mode === 'explore') interact(nearAct());
     else if (k === 'f' || k === 'o') (mode === 'explore' ? exitExplore() : enterExplore());
     else if (k === 'h') body.classList.toggle('hud-hidden');
@@ -481,7 +567,7 @@ async function boot() {
       // p = 0.5: tour mood is dusk and the 正殿 doors are still shut, so their open leaves can't block the side walls
       override.intro = INTRO_END; override.p = 0.5; override.cam = F; snapNext = true;
     },
-    info: () => ({ lanternFallback: temple.lanterns.fallback.length, cords: temple.lanterns.cordLen.map(v => +v.toFixed(2)), introT, prog, mode, statue: temple.shrine.statue.userData.loaded ?? false, explore: fp.state, programs: renderer.info.programs?.length ?? 0, textures: renderer.info.memory.textures, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr }),
+    info: () => ({ lanternFallback: temple.lanterns.fallback.length, cords: temple.lanterns.cordLen.map(v => +v.toFixed(2)), introT, prog, mode, statue: temple.shrine.statue.userData.loaded ?? false, explore: fp.state, programs: renderer.info.programs?.length ?? 0, textures: renderer.info.memory.textures, calls: post.stats.calls, tris: post.stats.tris, mobile, dpr, kai: kaiOK, kaiFamily: KAI_FAMILY }),
   };
 
   // public hooks for automated tests
@@ -501,6 +587,16 @@ async function boot() {
     hallView: () => { if (mode !== 'explore') enterExplore(true); fp.teleport(0, -7.95, 0, 0.12); return fp.state; },
     audio: () => ({ state: ambience.ctx?.state ?? 'none', ambience: ambience.enabled, stats: { ...ambience.stats }, lastError: ambience.lastError }),
     shake: () => ambience.playFortuneShake(),
+    // ---- 求籤 (verification hooks) ----
+    /** stand at the 籤筒 (first person) and start drawing */
+    fortuneStart: () => { if (mode !== 'explore') enterExplore(true); const p = tubePose(); const d = p.target.clone().sub(p.pos); fp.teleport(p.pos.x, p.pos.z, Math.atan2(d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z))); fortunePending = null; void fortune.start(); return fortune.state; },
+    fortuneToss: () => { fortune.requestToss(); return fortune.state; },
+    fortuneState: () => ({ state: fortune.state, no: fortune.current?.no ?? 0, gz: fortune.current?.gz ?? '', tosses: fortune.tosses, history: [...fortune.history], pending: fortunePending, toss: jiaobei.state, near: nearAct() }),
+    /** show the 籤詩 card for stick n directly (deterministic screenshots) */
+    fortuneReveal: (n: number) => { fortune.reveal(n); return fortune.state; },
+    fortuneClose: () => fortune.close(),
+    floraMeshes: () => ({ total: flora.meshes.length, culled: flora.meshes.filter(m => m.frustumCulled).length, instanced: flora.meshes.filter(m => (m as THREE.InstancedMesh).isInstancedMesh).length }),
+    plaqueNormals: () => temple.plaques.map(p => { const n = p.normalWorld(); return { text: p.spec.text, tilt: p.spec.tilt, ny: +n.y.toFixed(3), nz: +n.z.toFixed(3) }; }),
   };
 
   function moodAt(intro: number, p: number) {
@@ -683,6 +779,7 @@ async function boot() {
     temple.shrine.rim.intensity = mood.interior * 0.12 * interiorOn * candle;
     temple.shrine.statue.visible = tFold > 3.0;
     mats.candle.emissiveIntensity = 1.7 * interiorOn * candle;
+    temple.offerings.update(time, interiorOn, reduced);
     smoke.uniforms.uColor.value.copy(mood.smoke);
     hallSmoke.uniforms.uColor.value.copy(mood.smoke);
     scene.environmentIntensity = mood.env * realW;
@@ -762,11 +859,13 @@ async function boot() {
         if (a !== lastAct) {
           lastAct = a;
           actBtn.hidden = !a;
-          actLabel.textContent = a === 'bell' ? '敲鐘' : a === 'incense' ? '上香' : '擲筊';
+          actLabel.textContent = a === 'bell' ? '敲鐘' : a === 'incense' ? '上香' : a === 'fortune' ? '求籤' : '擲筊';
         }
       } else if (lastAct) { lastAct = null; actBtn.hidden = true; }
     }
     jiaobei.update(rawDt);
+    tube.update(Math.min(0.1, rawDt), reduced);
+    fortuneTick();
     incenseBoost *= Math.exp(-dt * 0.06); // smoke stays a little thicker for ~half a minute
     // bell swing after a strike
     bellSwing *= Math.exp(-dt * 0.9);

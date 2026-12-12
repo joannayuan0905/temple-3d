@@ -226,17 +226,7 @@ export function buildShrine(b: Builder, content: THREE.Group, _mats: Mats, hY: n
   // ---- objects on the tables ----
   const ty1 = y0 + tH1, ty2 = y0 + tH2;
   const flames: THREE.Vector3[] = [];
-  // bronze candlesticks (燭台) on the upper table
-  for (const s of [-1, 1]) {
-    const x = s * 1.05, z = tz1 + 0.05;
-    b.add('bronze', lathe([
-      [0, 0], [0.13, 0], [0.135, 0.02], [0.1, 0.05], [0.05, 0.09], [0.035, 0.13], [0.045, 0.16], [0.03, 0.2], [0.028, 0.34], [0.05, 0.37],
-      [0.028, 0.4], [0.03, 0.42], [0.11, 0.44], [0.115, 0.46], [0.03, 0.47], [0.02, 0.5], [0, 0.5],
-    ], 18, x, ty1, z), false);
-    b.add('candleWax', cyl(0.032, 0.035, 0.34, x, ty1 + 0.48, z, 12), false);
-    b.add('candle', new THREE.ConeGeometry(0.02, 0.085, 8).translate(x, ty1 + 0.87, z), false);
-    flames.push(new THREE.Vector3(x, ty1 + 0.88, z));
-  }
+  // 燭台 + red candles on the upper table: offerings.ts (x ±1.05, z tz1 + 0.05)
   // central three-legged censer (香爐) with lid on the upper table
   {
     const x = 0, z = tz1 + 0.05;

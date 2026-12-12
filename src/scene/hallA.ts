@@ -5,6 +5,8 @@ import { atlasColorUV, atlasLabelUV, type AtlasColor, type AtlasLabel } from '..
 import { box, cyl, worldUV, type Builder } from './geo';
 import { lathe } from './craft';
 import type { AltarInfo } from './interior';
+import { buildPlaque, bottomBackFromCenter, PLAQUES, type Plaque } from './plaque';
+import { FORTUNE_TUBE } from './fortuneTube';
 
 // 正殿 Direction A「香火鼎盛老廟」(ref. 龍山寺 × 行天宮). Standing in the hall FACING the shrine:
 // 龍邊 = viewer's right (+x, flow in), 虎邊 = viewer's left (−x, flow out). Deliberately not mirrored.
@@ -13,7 +15,7 @@ import type { AltarInfo } from './interior';
 //   overhead: 「忠義千秋」匾 tilted 15°, 八仙彩 on the front beam and over the door, a pair of swaying 宮燈
 //   虎邊 along the west wall: ⑧ 暖金點陣光明燈牆 (one emissive texture, no lights) → ⑨ 平安符架 + 結緣經書架
 // Draw calls: everything small shares the `propAtlas` material (colour swatches + calligraphy labels);
-// big pieces reuse the hall's wood / lacquer / gilt meshes. New meshes: propAtlas, lampWall, plaqueZY,
+// big pieces reuse the hall's wood / lacquer / gilt meshes. New meshes: propAtlas, lampWall, the 浩氣長存 匾 (plaque.ts),
 // valance, and one mesh per 宮燈 (2). No point lights.
 
 type Box = { x0: number; x1: number; z0: number; z1: number };
@@ -26,6 +28,7 @@ export interface HallA {
   pads: Pad[];
   /** resting pose of the two 筊 on the red plate (flat face up / down, yaw) */
   jiaobeiRest: { pos: THREE.Vector3; flatUp: boolean; yaw: number }[];
+  plaque: Plaque;
 }
 
 const deg = THREE.MathUtils.degToRad;
@@ -114,18 +117,10 @@ export function buildHallA(b: Builder, content: THREE.Group, hY: number, altar: 
     label('gongde', 0.5, 0.19, x - d / 2 - 0.011, floor + 0.06 + h * 0.62, z, FACE_W);
     bounds.push({ x0: x - d / 2 - 0.05, x1: wallIn, z0: z - w / 2 - 0.05, z1: z + w / 2 + 0.05 });
   }
-  // ③ 大竹籤筒 on a turned stand, in front of the 六十甲子籤詩櫃 (cabinet itself: interior.ts, z −12.35)
+  // ③ 大竹籤筒 on a turned stand, in front of the 六十甲子籤詩櫃 (cabinet itself: interior.ts, z −12.35).
+  //    The stand + shakeable tube + sticks are in fortuneTube.ts (求籤); only the footprint and the crest label live here.
   {
-    const x = 6.28, z = -11.1;
-    b.add('wood', cyl(0.2, 0.24, 0.46, x, floor, z, 18));
-    b.add('gilt', new THREE.TorusGeometry(0.2, 0.012, 5, 20).rotateX(Math.PI / 2).translate(x, floor + 0.46, z), false);
-    P(cyl(0.125, 0.12, 0.44, x, floor + 0.46, z, 18), 'bamboo');
-    for (const y of [0.52, 0.84]) b.add('candleWax', new THREE.TorusGeometry(0.124, 0.011, 5, 20).rotateX(Math.PI / 2).translate(x, floor + y, z), false);
-    for (let i = 0; i < 46; i++) {
-      const a = rnd() * Math.PI * 2, r = rnd() * 0.1;
-      const g = new THREE.BoxGeometry(0.012, 0.6, 0.004).rotateZ((rnd() - 0.5) * 0.24).rotateX((rnd() - 0.5) * 0.24);
-      P(g.translate(x + Math.cos(a) * r, floor + 0.8 + rnd() * 0.08, z + Math.sin(a) * r), 'stick');
-    }
+    const x = FORTUNE_TUBE.x, z = FORTUNE_TUBE.z;
     bounds.push({ x0: x - 0.27, x1: x + 0.27, z0: z - 0.27, z1: z + 0.27 });
     // label on the cabinet crest (crest board at x ≈ 6.70, y floor + 2.04, z −12.35)
     label('lingqian', 1.12, 0.175, 6.675, floor + 2.04, -12.35, FACE_W);
@@ -197,38 +192,10 @@ export function buildHallA(b: Builder, content: THREE.Group, hY: number, altar: 
     }
   }
 
-  // ⑤ 下桌: seven offerings at different heights, deliberately uneven (left → right facing the altar)
+  // ⑤ 下桌: seven offerings at different heights, deliberately uneven (left → right facing the altar).
+  //    明聖經, 鳳梨, 五果, 紅龜粿, 壽桃 and 三杯茶 are detailed props in offerings.ts; the oil lamp and the 筊 plate stay here.
   const { ty1, tz1, ty2, tz2 } = altar;
   const T = ty2, Z = tz2;
-  // a 《明聖經》 on a red cloth
-  {
-    const x = -1.2, z = Z + 0.02, r = 0.14;
-    P(rbox(0.3, 0.006, 0.26, x, T + 0.003, z, 0.1), 'sutraRed');
-    P(rbox(0.2, 0.004, 0.27, x, T + 0.008, z, r), 'sutraYellow');
-    P(rbox(0.19, 0.024, 0.258, x + 0.004, T + 0.022, z, r), 'sutraCream');
-    P(rbox(0.2, 0.004, 0.27, x, T + 0.036, z, r), 'sutraYellow');
-    label('mingsheng', 0.17, 0.24, x, T + 0.0385, z, r, -Math.PI / 2);
-  }
-  // b 鳳梨 (faceted body reads as the diamond rind) on a small gilt plate — the tallest offering
-  {
-    const x = -0.86, z = Z - 0.16;
-    plate('gilt', 0.12, x, T, z);
-    P(new THREE.IcosahedronGeometry(1, 1).scale(0.075, 0.105, 0.075).translate(x, T + 0.026 + 0.1, z), 'pineapple');
-    for (let i = 0; i < 11; i++) {
-      const a = (i / 11) * Math.PI * 2 + rnd() * 0.3, tilt = 0.18 + (i % 3) * 0.16;
-      const leaf = new THREE.ConeGeometry(0.016, 0.15 + (i % 2) * 0.04, 4).scale(1, 1, 0.35).translate(0, 0.075, 0);
-      leaf.rotateZ(-tilt).rotateY(a);
-      P(leaf.translate(x, T + 0.2, z), 'pineLeaf');
-    }
-  }
-  // c 橘子 ×5 stacked as a pyramid
-  {
-    const x = -0.48, z = Z + 0.0, r = 0.046;
-    plate('gilt', 0.15, x, T, z);
-    for (const [ox, oz] of [[-0.05, -0.05], [0.05, -0.05], [-0.05, 0.05], [0.05, 0.05]]) P(new THREE.SphereGeometry(r, 12, 9).scale(1, 0.92, 1).translate(x + ox, T + 0.026 + r * 0.92, z + oz), 'orange');
-    P(new THREE.SphereGeometry(r, 12, 9).scale(1, 0.92, 1).translate(x, T + 0.026 + r * 0.92 + 0.068, z), 'orange');
-    P(new THREE.ConeGeometry(0.012, 0.05, 3).scale(1, 1, 0.3).rotateZ(1.2).translate(x + 0.02, T + 0.026 + 0.068 + r * 1.85, z), 'orangeLeaf');
-  }
   // d 小油燈: the 下桌 has no second censer — a small brass oil lamp (one flame) sits at the centre to balance the offerings
   {
     const x = -0.09, z = Z + 0.04;
@@ -237,35 +204,6 @@ export function buildHallA(b: Builder, content: THREE.Group, hY: number, altar: 
     P(cyl(0.036, 0.036, 0.003, x, T + 0.135, z, 12), 'brass');
     b.add('candle', new THREE.ConeGeometry(0.009, 0.036, 8).translate(x, T + 0.157, z), false);
     flames.push(new THREE.Vector3(x, T + 0.16, z));
-  }
-  // e 紅龜粿 on a leaf, porcelain plate
-  {
-    const x = 0.3, z = Z - 0.13;
-    plate('porcelain', 0.14, x, T, z);
-    P(cyl(0.115, 0.115, 0.004, x, T + 0.026, z, 18), 'leafPlate');
-    for (const [ox, oy, oz, ry] of [[-0.055, 0, -0.03, 0.3], [0.06, 0, -0.015, -0.2], [0.0, 0.034, 0.045, 1.2]]) {
-      P(new THREE.SphereGeometry(0.056, 14, 8).scale(1, 0.36, 0.76).rotateY(ry).translate(x + ox, T + 0.05 + oy, z + oz), 'redCake');
-    }
-  }
-  // f 壽桃 (four peach buns, pink tips) on a red plate
-  {
-    const x = 0.63, z = Z + 0.03;
-    plate('candleWax', 0.13, x, T, z);
-    const bun = (bx: number, by: number, bz: number) => {
-      P(lathe([[0, 0], [0.035, 0], [0.048, 0.022], [0.046, 0.05], [0.03, 0.074], [0.012, 0.088], [0, 0.094]], 12, bx, by, bz), 'peach');
-      P(new THREE.SphereGeometry(0.018, 8, 6).scale(1, 1.3, 1).translate(bx, by + 0.08, bz), 'peachTip');
-    };
-    for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + 0.4; bun(x + Math.cos(a) * 0.055, T + 0.026, z + Math.sin(a) * 0.055); }
-    bun(x, T + 0.026 + 0.06, z);
-  }
-  // g 三杯敬茶 on a lacquer tray (moved here from the upper table)
-  {
-    const x = 0.97, z = Z + 0.2;
-    b.add('candleWax', box(0.44, 0.02, 0.15, x, T + 0.01, z), false);
-    for (const dx of [-0.14, 0, 0.14]) {
-      b.add('porcelain', lathe([[0, 0], [0.02, 0], [0.022, 0.006], [0.03, 0.014], [0.036, 0.05], [0.033, 0.052], [0.028, 0.02], [0, 0.016]], 14, x + dx, T + 0.02, z), false);
-      P(cyl(0.03, 0.03, 0.002, x + dx, T + 0.064, z, 12), 'tea');
-    }
   }
   // h 紅盤 with the 半月木筊 resting on it (the interactive 筊 bodies: jiaobei.ts)
   const plateX = 1.27, plateZ = Z - 0.08;
@@ -317,22 +255,11 @@ export function buildHallA(b: Builder, content: THREE.Group, hY: number, altar: 
   }
 
   // =============================== overhead ===============================
-  // 「忠義千秋」匾: hung on the beam at z −11.2 by two gilt rods, leaning 15° toward the worshipper.
+  // 「浩氣長存」匾 (plaque.ts): hung on the beam at z −11.2 by two gilt rods, leaning 15° toward the worshipper.
   // Its lower edge stays above the sight line from eye height to the shrine crown.
-  {
-    const M = new THREE.Matrix4().makeTranslation(0, hY + 4.1, -11.32).multiply(new THREE.Matrix4().makeRotationX(deg(15)));
-    const pw = 2.3, ph = 0.75;
-    const face = new THREE.PlaneGeometry(pw, ph).translate(0, 0, 0.028);
-    b.add('plaqueZY', face.applyMatrix4(M), false);
-    b.add('wood', new THREE.BoxGeometry(pw + 0.12, ph + 0.1, 0.05).applyMatrix4(M), false);
-    for (const s of [-1, 1]) {
-      b.add('gilt', new THREE.BoxGeometry(pw + 0.16, 0.06, 0.07).translate(0, s * (ph / 2 + 0.05), 0.005).applyMatrix4(M), false);
-      b.add('gilt', new THREE.BoxGeometry(0.06, ph + 0.16, 0.07).translate(s * (pw / 2 + 0.05), 0, 0.005).applyMatrix4(M), false);
-    }
-    const topEdge = new THREE.Vector3(0, ph / 2 + 0.08, 0).applyMatrix4(M);
-    const beamBottom = hY + 5.9 - 0.14;
-    for (const s of [-1, 1]) b.add('gilt', cyl(0.012, 0.012, beamBottom - topEdge.y, s * 0.95, topEdge.y, topEdge.z, 6), false);
-  }
+  const pqSpec = PLAQUES.inner;
+  const plaque = buildPlaque(pqSpec, { bottomBack: bottomBackFromCenter(pqSpec, new THREE.Vector3(0, hY + 4.1, -11.32)), rodTo: { y: hY + 5.9 - 0.14, z: -11.32 + 0.02, x: 0.95 }, name: 'plaqueInner' }, mobile, 37);
+  content.add(plaque.group);
   // 八仙彩: scalloped embroidered valance — across the 匾 beam (z −11.2), and over the inside of the main doorway
   {
     const valance = (x0: number, x1: number, yTop: number, h: number, z: number, faceIn: boolean, reps: number) => {
@@ -472,5 +399,5 @@ export function buildHallA(b: Builder, content: THREE.Group, hY: number, altar: 
     bounds.push({ x0: -wallIn, x1: xw + Db + 0.04, z0: zb - Wb / 2 - 0.03, z1: zb + Wb / 2 + 0.03 });
   }
   void mobile;
-  return { bounds, flames, lanterns, pads, jiaobeiRest };
+  return { bounds, flames, lanterns, pads, jiaobeiRest, plaque };
 }

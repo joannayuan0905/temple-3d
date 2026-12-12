@@ -28,6 +28,8 @@
 | --- | --- |
 | 滾動 | 推進章節（向上滾回去，廟會重新摺回平面圖） |
 | `O` | 切換自由漫步／導覽 |
+| `E` | 自由漫步時互動：敲鐘、上香、擲筊、求籤（手機用右下互動鈕） |
+| `Esc` | 關閉籤詩卡／擲筊結果，或離開自由漫步 |
 | `M` | 聲音開關 |
 | `H` | 隱藏介面 |
 | `R` | 回到開頭 |
@@ -48,6 +50,27 @@ npm run build    # 型別檢查 + 建置
 npx vite build --base=/temple-3d/
 ```
 
+## 求籤（六十甲子籤）
+
+正殿龍邊（右側）的竹籤筒可以求籤：走近後按 `E`（手機點右下「求籤」），或在「神桌」章節按「求籤」。
+
+1. 搖籤：籤筒前傾搖動，一支籤浮出，得到籤號與干支。
+2. 擲筊請示：鏡頭走到神桌前擲筊。**聖筊才算確認**；笑筊、陰筊可以再擲，每支籤最多擲三次，三次都沒有聖筊就放回籤筒重新抽。
+3. 解籤：顯示籤頭（第幾籤、干支、吉凶）、直書的四句七言籤詩，以及白話解籤與事業／感情／健康建議。
+
+籤詩依常見的媽祖／關帝廟六十甲子籤版本（`src/fortunes.ts`，各廟用字略有出入）；吉凶標註與白話解籤是本站撰寫的，僅供參考。
+
+## 匾額與楷書字型
+
+三面匾（三川門「武聖廟」、正殿簷下「千秋義氣」、殿內「浩氣長存」）在 `src/scene/plaque.ts`：多層線腳的漆框、卷草角花帶、內凹的漆面匾心、由右至左的立體貼金字，加上款、下款與朱印。字面高度圖轉成 normal map，再配 roughness／metalness map（金箔亮而滑、漆面較霧），上緣前傾 12°–15°。
+
+匾額與籤詩使用 **全字庫正楷體（TW-Kai）** 的子集（`public/fonts/tw-kai-temple.woff2`），只保留用到的字，載入完成後才開始畫匾額 canvas。換字或改籤詩後要重新產生子集：
+
+```bash
+# 字型來源：https://www.cns11643.gov.tw/opendata/Fonts_Kai.zip（取 TW-Kai-98_1.ttf）
+python3 tools/make_kai_subset.py /path/to/TW-Kai-98_1.ttf
+```
+
 ## 標題墨版
 
 ```bash
@@ -63,3 +86,4 @@ python3 extract_ink_alpha.py tools/title_plate_master.png public/assets/title-in
 - 3D 神像掃描：[Guan gong_01(1M)](https://sketchfab.com/3d-models/guan-gong-011m-196bb8d09de94faea76cc5b58731536d) by [pan.jin.art](https://sketchfab.com/pan.jin.art)，以 [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/) 授權。
   This work is based on "Guan gong_01(1M)" by pan.jin.art licensed under CC-BY-4.0. 本專案已將模型合併、簡化面數、壓縮貼圖並調整縮放與朝向後使用；網站畫面左上角亦標示此出處。
 - 石紋、木紋等 PBR 貼圖來自 Poly Haven（CC0）。
+- 匾額與籤詩字型：數位發展部「全字庫正楷體」（TW-Kai），依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)使用（該字型同時以 SIL OFL 1.1 釋出），本站僅做子集化。授權全文見 `public/fonts/LICENSE-TW-Kai.txt`。

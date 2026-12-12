@@ -26,6 +26,8 @@ export const L = {
   },
   tree: { x: -6.0, z: -2.0 },
   tree2: { x: 6.2, z: -2.6 },
+  // 盆栽 (potted 羅漢松) either side of the hall terrace steps, on the courtyard paving
+  pots: [[-4.1, -3.55], [4.1, -3.55]] as [number, number][],
 };
 
 export const PLAN = {

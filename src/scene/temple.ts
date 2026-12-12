@@ -8,6 +8,9 @@ import { buildBurner } from './burner';
 import { buildShrine, type Shrine } from './shrine';
 import { buildInterior, buildBell } from './interior';
 import { buildHallA, type HallA } from './hallA';
+import { buildPlaque, PLAQUES, type Plaque } from './plaque';
+import { buildOfferings, type Offerings } from './offerings';
+import { buildFortuneTube, type FortuneTube } from './fortuneTube';
 export type { Lanterns };
 
 export interface FoldGroup {
@@ -48,6 +51,12 @@ export interface Temple {
   bell: ReturnType<typeof buildBell>;
   /** 正殿 Direction A furnishings: swaying 宮燈, 拜墊 / 跪凳 footprints, 筊 resting spots */
   hallA: HallA;
+  /** the three 匾額: 武聖廟 (三川門), 千秋義氣 (正殿 verandah), 浩氣長存 (正殿 interior) */
+  plaques: Plaque[];
+  /** 供桌 candles (flame shader + light) and detailed offerings */
+  offerings: Offerings;
+  /** the shakeable 籤筒 by the 籤詩櫃 */
+  fortuneTube: FortuneTube;
 }
 
 type MatKey = keyof Mats;
@@ -149,6 +158,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
   const root = new THREE.Group();
   root.name = 'temple';
   const folds: FoldGroup[] = [];
+  const plaques: Plaque[] = [];
   const matMap = mats as unknown as Record<string, THREE.Material>;
 
   const fold = (name: string, p: [number, number, number], axis: 'x' | 'z', startAng: number, t0: number, t1: number, fill: (b: Builder, content: THREE.Group) => void, edges = true) => {
@@ -252,7 +262,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
 
   // ---------- gate hall (三川門) ----------
   const gY = G.platformH;
-  fold('gate', [0, gY, G.z0], 'x', Math.PI / 2, 1.6, 2.45, (b) => {
+  fold('gate', [0, gY, G.z0], 'x', Math.PI / 2, 1.6, 2.45, (b, content) => {
     const colX = [-7.6, -5.4, -2.1, 2.1, 5.4, 7.6];
     for (const x of colX) {
       const h = Math.abs(x) < 3 ? 4.2 : 3.6;
@@ -309,13 +319,13 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
       for (const sx of [-1, 1]) paintedBays(b, [sx * 2.1, sx * 5.4, sx * 7.6], gY + 3.6 - 0.2, z, 'x', 0.28, 0.2);
     }
     for (const x of colX) b.add('wood', box(0.24, 0.3, G.z1 - G.z0, x, gY + 4.1, (G.z0 + G.z1) / 2));
-    // plaque
-    // (hung on the FRONT beam row, in front of the beam + painted bays — on the wall behind them
-    // the beams at z=12 hid most of it from any ground-level camera)
-    const pq = new THREE.PlaneGeometry(2.5, 0.8);
-    pq.translate(0, gY + 4.3, G.frontCols + 0.15 + 0.04);
-    b.add('plaqueGate', pq, false);
-    b.add('wood', box(2.58, 0.88, 0.04, 0, gY + 4.3, G.frontCols + 0.15 + 0.01), false); // backing board / frame
+    // 「武聖廟」匾 (plaque.ts): rests on two small brackets on the front beam, top edge leaning 12° out over the steps,
+    // tied back to the beam with two iron rods. Bottom-back edge just in front of the painted 額枋 (front face z 12.15).
+    {
+      const pq = buildPlaque(PLAQUES.gate, { bottomBack: new THREE.Vector3(0, gY + 3.8, G.frontCols + 0.17), rodTo: { y: gY + 4.39, z: G.frontCols + 0.1 }, brackets: true, name: 'plaqueGate' }, MOBILE, 11);
+      content.add(pq.group);
+      plaques.push(pq);
+    }
   });
   // gate roofs: center raised + two lower sides
   fold('gateRoof', [0, 5.0, G.z0 - 1.0], 'x', -Math.PI * 0.55, 2.4, 3.05, (b) => {
@@ -333,6 +343,8 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
   let shrine!: Shrine;
   let bell!: ReturnType<typeof buildBell>;
   let hallA!: HallA;
+  let offerings: Offerings | undefined;
+  let fortuneTube: FortuneTube | undefined;
   const hallContent = fold('hall', [0, hY, H.back], 'x', Math.PI / 2, 1.7, 2.6, (b, content) => {
     const colH = 4.0;
     for (const x of H.cols) column(b, x, hY, H.verandah, colH, 0.23,
@@ -389,12 +401,12 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     for (const x of H.cols) b.add('wood', box(0.24, 0.3, H.front - H.verandah, x, hY + colH + 0.5, (H.front + H.verandah) / 2));
     // verandah ceiling
     b.add('roofUnder', box(15.4, 0.08, 1.6, 0, hY + 4.95, (H.front + H.verandah) / 2), false);
-    // plaque
-    // (hung on the front face of the verandah beam: the old spot on the wall sat directly behind that beam and its brackets)
-    const pq = new THREE.PlaneGeometry(2.3, 0.72);
-    pq.translate(0, hY + colH + 0.08, H.verandah + 0.15 + 0.04);
-    b.add('plaqueHall', pq, false);
-    b.add('wood', box(2.38, 0.8, 0.04, 0, hY + colH + 0.08, H.verandah + 0.15 + 0.01), false);
+    // 「千秋義氣」匾 (plaque.ts): on the 額枋 under the verandah beam, top leaning 12° toward the courtyard
+    {
+      const pq = buildPlaque(PLAQUES.hall, { bottomBack: new THREE.Vector3(0, hY + 3.64, H.verandah + 0.165), rodTo: { y: hY + colH + 0.46, z: H.verandah + 0.15 }, brackets: true, name: 'plaqueHall' }, MOBILE, 23);
+      content.add(pq.group);
+      plaques.push(pq);
+    }
     // interior floor, ceiling
     b.add('interiorFloor', box(H.x1 - H.x0 - 0.6, 0.04, H.front - H.back - 0.4, 0, hY + 0.02, (H.front + H.back) / 2), false);
     b.add('wood', box(H.x1 - H.x0, 0.12, H.front - H.back, 0, hY + 6.1, (H.front + H.back) / 2), false);
@@ -405,6 +417,9 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     hallA = buildHallA(b, content, hY, shrine.altar, MOBILE, mats.palaceLantern);
     shrine.bounds.push(...hallA.bounds);
     shrine.flames.push(...hallA.flames);
+    plaques.push(hallA.plaque);
+    offerings = buildOfferings(content, shrine.altar, MOBILE);
+    fortuneTube = buildFortuneTube(content, hY, MOBILE);
     bell = buildBell(b, content, mats.bronze, hY);
     shrine.bounds.push(bell.bounds);
     // front skirt roof (lower eave of the double-eave hall) + back skirt
@@ -461,7 +476,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
   // i.e. in their final assembled pose, so a plain raycast against the built meshes is exact)
   root.updateMatrixWorld(true);
   const anchorTargets: THREE.Object3D[] = [];
-  root.traverse(o => { if ((o as THREE.Mesh).isMesh && ['roofUnder', 'wood', 'paintedBeam', 'woodLight', 'plaqueGate', 'plaqueHall'].includes(o.name)) anchorTargets.push(o); });
+  root.traverse(o => { if ((o as THREE.Mesh).isMesh && ['roofUnder', 'wood', 'paintedBeam', 'woodLight'].includes(o.name)) anchorTargets.push(o); });
   const rc = new THREE.Raycaster();
   rc.far = 2.5;
   const anchor = (x: number, y: number, z: number) => {
@@ -471,7 +486,7 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
   };
   const lanterns = buildLanterns(mats, root, mobile, anchor);
 
-  return { root, folds, hallDoors, lanterns, burnerTop: burner.top, smokeOrigins: burner.smokeOrigins, hallSmokeOrigins: shrine.censerSmoke, incenseTips: burner.tips, lightIncense: burner.lightIncense, shrine, hallContent, bell, hallA };
+  return { root, folds, hallDoors, lanterns, burnerTop: burner.top, smokeOrigins: burner.smokeOrigins, hallSmokeOrigins: shrine.censerSmoke, incenseTips: burner.tips, lightIncense: burner.lightIncense, shrine, hallContent, bell, hallA, plaques, offerings: offerings!, fortuneTube: fortuneTube! };
 }
 
 function addRoofGableOnly(b: Builder, x: number, y: number, zc: number, ridgeY: number, eaveY: number, d: number) {

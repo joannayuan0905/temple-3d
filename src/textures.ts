@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { canvasTex, heightToNormal } from './pbr';
 
 // Procedural CanvasTextures for the hand-crafted surfaces Poly Haven can't supply:
-// lacquer, lattice doors, bronze, gilt carving, embroidery, beam painting, couplets, lanterns, plaques.
+// lacquer, lattice doors, bronze, gilt carving, embroidery, beam painting, couplets, lanterns (匾額: scene/plaque.ts).
 // Every set ships a colour map + a Sobel-derived normal map (+ roughness where it matters).
 
 let seed = 1337;
@@ -539,31 +539,6 @@ export function lanternSkin(text: string, W = 512, H = 512): TexSet {
   }
   speckle(ctx, W, H, 6);
   return { map: canvasTex(c, true), emis: canvasTex(e, true), normal: canvasTex(heightToNormal(blur(h, 1.0), 1.4), false) };
-}
-
-/** Plaque (匾額): carved frame, raised gilt characters on dark wood. */
-export function plaque(text: string, w = 1024, h = 320, ground = '#21160f', frame = '#8a6a3a'): TexSet {
-  const { c, ctx } = canvas(w, h);
-  const { c: hc, ctx: hx } = canvas(w, h);
-  ctx.fillStyle = ground; ctx.fillRect(0, 0, w, h);
-  hx.fillStyle = '#606060'; hx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = frame; ctx.lineWidth = 14; ctx.strokeRect(18, 18, w - 36, h - 36);
-  ctx.strokeStyle = 'rgba(138,106,58,0.5)'; ctx.lineWidth = 3; ctx.strokeRect(44, 44, w - 88, h - 88);
-  hx.strokeStyle = '#ffffff'; hx.lineWidth = 18; hx.strokeRect(18, 18, w - 36, h - 36);
-  hx.strokeStyle = '#a0a0a0'; hx.lineWidth = 4; hx.strokeRect(44, 44, w - 88, h - 88);
-  ctx.font = hx.font = `${h * 0.56}px ${BRUSH_FONT}`;
-  ctx.textAlign = hx.textAlign = 'center'; ctx.textBaseline = hx.textBaseline = 'middle';
-  const chars = [...text];
-  const step = (w - 200) / chars.length;
-  chars.forEach((ch, i) => {
-    const x = 100 + step * (i + 0.5);
-    ctx.fillStyle = '#5a4222'; ctx.fillText(ch, x + 3, h * 0.53 + 4);
-    ctx.fillStyle = '#e0bd6e'; ctx.fillText(ch, x, h * 0.53);
-    hx.fillStyle = '#ffffff'; hx.fillText(ch, x, h * 0.53);
-  });
-  for (let i = 0; i < 60; i++) { ctx.fillStyle = `rgba(10,5,2,${rand() * 0.1})`; ctx.fillRect(0, rand() * h, w, 1 + rand() * 2); }
-  speckle(ctx, w, h, 10);
-  return { map: canvasTex(c, true, false), normal: canvasTex(heightToNormal(blur(hc, 1.5), 2.6, false), false, false) };
 }
 
 /** Exterior ground: dark compacted earth + gravel. */
