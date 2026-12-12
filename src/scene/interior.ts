@@ -4,7 +4,7 @@ import { L } from '../layout';
 import { rand } from '../textures';
 import { box, type Builder } from './geo';
 import { lathe } from './craft';
-import { getEmberMat, getStickMat } from './burner';
+import { IncenseSticks, randomStick, seeded } from './burner';
 
 // 正殿 fixed furnishings, merged into the hall fold's existing per-material meshes (no new draw calls
 // except one merged incense mesh + one merged ember mesh): the red-lacquer 六十甲子籤詩櫃 (60 drawers,
@@ -46,27 +46,21 @@ export function buildInterior(b: Builder, content: THREE.Group, hY: number, alta
 
   const { ty1, tz1 } = altar;
 
-  // incense planted in the altar censers (merged: one stick mesh + one ember mesh)
+  // incense planted in the main altar censer: the same instanced two-tone sticks as the 天公爐 (seeded, uneven heights)
   {
-    const sticks: THREE.BufferGeometry[] = [], tips: THREE.BufferGeometry[] = [];
-    const plant = (cx: number, cy: number, cz: number, n: number, rr: number, h0: number) => {
-      for (let i = 0; i < n; i++) {
-        const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * rr;
-        const h = h0 + (rand() - 0.5) * 0.05;
-        const tilt = THREE.MathUtils.degToRad((rand() * 2 - 1) * 6), dir = rand() * Math.PI * 2;
-        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.cos(dir) * tilt, 0, Math.sin(dir) * tilt));
-        const p = new THREE.Vector3(cx + Math.cos(a) * r, cy, cz + Math.sin(a) * r);
-        const m = new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, h, 1));
-        sticks.push(new THREE.CylinderGeometry(0.0015, 0.0015, 1, 5, 1).translate(0, 0.5, 0).applyMatrix4(m));
-        const t = new THREE.Vector3(0, h, 0).applyQuaternion(q).add(p);
-        tips.push(new THREE.SphereGeometry(0.0024, 6, 4).scale(1, 2.6, 1).applyQuaternion(q).translate(t.x, t.y, t.z));
-      }
-    };
-    plant(0, ty1 + 0.29, tz1 + 0.05, mobile ? 9 : 15, 0.12, 0.26);   // main censer (ash surface at ty1 + 0.3)
-    const strip = (g: THREE.BufferGeometry) => { const n = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(n.attributes)) if (k !== 'position' && k !== 'normal') n.deleteAttribute(k); return n; };
-    const sm = new THREE.Mesh(mergeGeometries(sticks.map(strip))!, getStickMat());
-    const tm = new THREE.Mesh(mergeGeometries(tips.map(strip))!, getEmberMat());
-    content.add(sm, tm);
+    const n = mobile ? 9 : 15, cx = 0, cy = ty1 + 0.29 - 0.03, cz = tz1 + 0.05, rr = 0.12; // ash surface at ty1 + 0.3
+    const sticks = new IncenseSticks(n);
+    const r = seeded(0x51c3e9);
+    for (let k = 0; k < n * 5; k++) rand(); // keep the shared scene PRNG sequence as before
+    const q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * rr;
+      const st = randomStick(r);
+      q.setFromEuler(e.set(st.tiltX, 0, st.tiltZ));
+      sticks.set(i, p.set(cx + Math.cos(a) * d, cy, cz + Math.sin(a) * d), q, st.foot, st.body, st.ash);
+    }
+    sticks.commit();
+    content.add(...sticks.meshes);
   }
   return bounds;
 }

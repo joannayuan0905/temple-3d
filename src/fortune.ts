@@ -72,8 +72,12 @@ export class FortuneFlow {
     this.el.toss.focus({ preventScroll: true });
   }
 
+  /** time of the last verdict: a short lock so one double tap can't fire the next throw by accident */
+  private lastVerdictAt = -1e9;
+  static readonly COOLDOWN_MS = 450;
+
   requestToss() {
-    if (!this.awaitingToss) return;
+    if (!this.awaitingToss || performance.now() - this.lastVerdictAt < FortuneFlow.COOLDOWN_MS) return;
     this.setState('tossing');
     this.render();
     this.host.toss();
@@ -81,6 +85,7 @@ export class FortuneFlow {
 
   onToss(v: Verdict) {
     if (this.state !== 'tossing' || !this.current) return;
+    this.lastVerdictAt = performance.now();
     this.tosses++;
     this.history.push(v);
     if (v === 'sheng') this.reveal();

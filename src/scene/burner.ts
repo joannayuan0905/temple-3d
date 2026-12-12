@@ -157,12 +157,79 @@ export function getEmberMat() {
   return m;
 }
 
-let stickMat: THREE.MeshStandardMaterial | null = null;
-export function getStickMat() {
-  return stickMat ??= new THREE.MeshStandardMaterial({ color: '#7a3a22', roughness: 0.85 });
+// ---- two-tone incense (線香): red bamboo foot (香腳) + warm brown coated body (香身) + ember + a little grey ash ----
+let incenseMats: { foot: THREE.MeshStandardMaterial; body: THREE.MeshStandardMaterial; ash: THREE.MeshStandardMaterial } | null = null;
+const incenseGeos = new Map<number, { foot: THREE.BufferGeometry; body: THREE.BufferGeometry; ash: THREE.BufferGeometry; tip: THREE.BufferGeometry }>();
+/** shared by every censer: three materials, and one set of unit-height geometries per burner scale */
+function incenseParts(S: number) {
+  incenseMats ??= {
+    foot: new THREE.MeshStandardMaterial({ color: '#a1301f', roughness: 0.5 }),   // 紅色細竹枝
+    body: new THREE.MeshStandardMaterial({ color: '#66402a', roughness: 0.9 }),   // 暖咖啡褐香身
+    ash: new THREE.MeshStandardMaterial({ color: '#bdb6aa', roughness: 1 }),       // 灰白香灰
+  };
+  let g = incenseGeos.get(S);
+  if (!g) {
+    const unit = (r: number) => new THREE.CylinderGeometry(r / S, r / S, 1, 5, 1).translate(0, 0.5, 0);
+    g = { foot: unit(0.0011), body: unit(0.0021), ash: unit(0.0016), tip: new THREE.SphereGeometry(0.0022 / S, 6, 4).scale(1, 2.2, 1) };
+    incenseGeos.set(S, g);
+  }
+  return { mats: incenseMats, geos: g };
 }
 
-/** InstancedMesh incense: slender sticks (r 1.5 mm, h ≈ 0.28 m, tilt ±6°) in a few clusters + stray sticks. */
+/** deterministic PRNG so the uneven heights / tilts are the same on every load */
+export function seeded(seed: number) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+/**
+ * Instanced two-tone incense: 4 instanced meshes (foot, body, ash, ember) for any number of sticks.
+ * A stick is planted at `base` (already inside the ash), leaning by `q`; `foot` = length of red bamboo, `body` = the
+ * unburnt brown part above it (long = freshly lit, short = nearly burnt down). Lengths are in the burner's local units.
+ */
+export class IncenseSticks {
+  readonly foot: THREE.InstancedMesh; readonly body: THREE.InstancedMesh; readonly ash: THREE.InstancedMesh; readonly tips: THREE.InstancedMesh;
+  private m = new THREE.Matrix4(); private sc = new THREE.Vector3(); private p = new THREE.Vector3();
+  constructor(capacity: number, private S = 1, extraTips = 0) {
+    const { mats, geos } = incenseParts(S);
+    this.foot = new THREE.InstancedMesh(geos.foot, mats.foot, capacity);
+    this.body = new THREE.InstancedMesh(geos.body, mats.body, capacity);
+    this.ash = new THREE.InstancedMesh(geos.ash, mats.ash, capacity);
+    this.tips = new THREE.InstancedMesh(geos.tip, getEmberMat(), capacity + extraTips);
+    for (const im of this.meshes) { im.castShadow = false; im.receiveShadow = false; }
+  }
+  get meshes() { return [this.foot, this.body, this.ash, this.tips]; }
+  /** place stick i; returns the ember position (top of the brown body) */
+  set(i: number, base: THREE.Vector3, q: THREE.Quaternion, foot: number, body: number, ashLen: number, out = new THREE.Vector3()) {
+    const { m, sc, p } = this;
+    m.compose(base, q, sc.set(1, foot, 1)); this.foot.setMatrixAt(i, m);
+    p.set(0, foot, 0).applyQuaternion(q).add(base);
+    m.compose(p, q, sc.set(1, body, 1)); this.body.setMatrixAt(i, m);
+    out.set(0, foot + body, 0).applyQuaternion(q).add(base);
+    m.compose(out, q, sc.set(1, 1, 1)); this.tips.setMatrixAt(i, m);
+    p.set(0, foot + body + 0.0035 / this.S, 0).applyQuaternion(q).add(base);
+    m.compose(p, q, sc.set(1, ashLen, 1)); this.ash.setMatrixAt(i, m);
+    return out;
+  }
+  hide(i: number) {
+    this.m.makeScale(0, 0, 0);
+    for (const im of [this.foot, this.body, this.ash, this.tips]) im.setMatrixAt(i, this.m);
+  }
+  commit() {
+    for (const im of this.meshes) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
+  }
+}
+
+/** one stick's look, drawn from a seeded PRNG: tall & fresh, burnt about half, or nearly done (never a level row) */
+export function randomStick(r: () => number, S = 1) {
+  const kind = r();
+  const body = kind < 0.4 ? 0.17 + r() * 0.06 : kind < 0.78 ? 0.08 + r() * 0.06 : 0.02 + r() * 0.035;
+  const foot = 0.085 + r() * 0.025;             // ≈ 3 cm of it is buried in the ash
+  const tilt = THREE.MathUtils.degToRad(1 + r() * 8), dir = r() * Math.PI * 2;
+  return { foot: foot / S, body: body / S, ash: (0.004 + r() * 0.007) / S, tiltX: Math.cos(dir) * tilt, tiltZ: Math.sin(dir) * tilt };
+}
+
+/** InstancedMesh incense: slender two-tone sticks in a few clusters + stray sticks, heights deliberately uneven. */
 function plantIncense(content: THREE.Group, bx: number, ashY: number, bz: number, count: number, S = 1) {
   // instances are placed in the un-scaled burner frame; the group below applies the uniform scale about (bx, 0, bz)
   // (stick radius / length are divided by S so incense keeps its real-world thickness)
@@ -170,12 +237,12 @@ function plantIncense(content: THREE.Group, bx: number, ashY: number, bz: number
   grp.scale.setScalar(S);
   grp.position.set(bx * (1 - S), 0, bz * (1 - S));
   content.add(grp);
-  const stickG = new THREE.CylinderGeometry(0.0016 / S, 0.0016 / S, 1, 5, 1).translate(0, 0.5, 0);
-  const tipG = new THREE.SphereGeometry(0.0026 / S, 6, 4).scale(1, 2.6, 1);
   const SPARE = 3; // three extra sticks the visitor plants with 上香 (hidden until then)
-  const sticks = new THREE.InstancedMesh(stickG, getStickMat(), count + SPARE);
-  const tips = new THREE.InstancedMesh(tipG, getEmberMat(), count + 14 + SPARE);
-  sticks.castShadow = false; tips.castShadow = false;
+  const EMBERS = 14;
+  const sticks = new IncenseSticks(count + SPARE, S, EMBERS);
+  const tips = sticks.tips;
+  const r = seeded(0x7a3c51);
+  for (let k = 0; k < count * 5 + 28; k++) rand(); // keep the shared scene PRNG sequence as before (other props draw from it next)
   const clusters: [number, number][] = [[-0.16, 0.06], [0.13, -0.12], [0.18, 0.17], [-0.06, -0.24], [-0.02, 0.27]];
   const plumes: THREE.Vector3[] = [];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3();
@@ -185,48 +252,37 @@ function plantIncense(content: THREE.Group, bx: number, ashY: number, bz: number
   for (let i = 0; i < count; i++) {
     const ci = i % (clusters.length + 1);
     let x: number, z: number;
-    if (ci < clusters.length) { const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * 0.075; x = clusters[ci][0] + Math.cos(a) * r; z = clusters[ci][1] + Math.sin(a) * r; }
-    else { const a = rand() * Math.PI * 2, r = 0.1 + rand() * 0.36; x = Math.cos(a) * r; z = Math.sin(a) * r; }
-    const h = (0.24 + (rand() - 0.5) * 0.06) / S;
-    const tilt = THREE.MathUtils.degToRad((rand() * 2 - 1) * 6), dir = rand() * Math.PI * 2;
-    e.set(Math.cos(dir) * tilt, 0, Math.sin(dir) * tilt);
-    q.setFromEuler(e);
+    if (ci < clusters.length) { const a = r() * Math.PI * 2, rr = Math.sqrt(r()) * 0.075; x = clusters[ci][0] + Math.cos(a) * rr; z = clusters[ci][1] + Math.sin(a) * rr; }
+    else { const a = r() * Math.PI * 2, rr = 0.1 + r() * 0.36; x = Math.cos(a) * rr; z = Math.sin(a) * rr; }
+    const st = randomStick(r, S);
+    q.setFromEuler(e.set(st.tiltX, 0, st.tiltZ));
     p.set(bx + x, ashY - 0.03, bz + z);
-    m.compose(p, q, sc.set(1, h, 1));
-    sticks.setMatrixAt(i, m);
-    top.set(0, h, 0).applyQuaternion(q).add(p);
-    m.compose(top, q, sc.set(1, 1, 1));
-    tips.setMatrixAt(i, m);
+    sticks.set(i, p, q, st.foot, st.body, st.ash, top);
     if (ci < clusters.length) { tipPos[ci].add(top); tipN[ci]++; }
   }
-  // a few embers glowing in the ash (fallen ends)
-  for (let i = 0; i < 14; i++) {
-    const a = rand() * Math.PI * 2, r = 0.08 + Math.sqrt(rand()) * 0.4;
-    m.compose(p.set(bx + Math.cos(a) * r, ashY - 0.004 - r * 0.07, bz + Math.sin(a) * r), q.identity(), sc.set(1.6, 0.35, 1.6));
-    tips.setMatrixAt(count + i, m);
+  // embers in the ash: on a 14-instance tail of the tip mesh (index count + SPARE …)
+  for (let i = 0; i < EMBERS; i++) {
+    const a = r() * Math.PI * 2, rr = 0.08 + Math.sqrt(r()) * 0.4;
+    m.compose(p.set(bx + Math.cos(a) * rr, ashY - 0.004 - rr * 0.07, bz + Math.sin(a) * rr), q.identity(), sc.set(1.6, 0.35, 1.6));
+    tips.setMatrixAt(count + SPARE + i, m);
   }
   clusters.forEach((_, i) => { if (tipN[i]) plumes.push(tipPos[i].divideScalar(tipN[i])); });
-  // spare sticks: zero-scaled until 上香
-  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-  for (let i = 0; i < SPARE; i++) { sticks.setMatrixAt(count + i, zero); tips.setMatrixAt(count + 14 + i, zero); }
+  // spare sticks: hidden until 上香
+  for (let i = 0; i < SPARE; i++) sticks.hide(count + i);
   let lit = false;
   const light = () => {
     if (lit) return;
     lit = true;
     const spots: [number, number][] = [[0.04, 0.34], [0.12, 0.35], [0.2, 0.31]];
     spots.forEach(([x, z], i) => {
-      const h = 0.26 / S, tl = THREE.MathUtils.degToRad(3 - i * 3);
+      const tl = THREE.MathUtils.degToRad(3 - i * 3);
       q.setFromEuler(e.set(tl, 0, -tl));
       p.set(bx + x, ashY - 0.03, bz + z);
-      m.compose(p, q, sc.set(1, h, 1));
-      sticks.setMatrixAt(count + i, m);
-      top.set(0, h, 0).applyQuaternion(q).add(p);
-      m.compose(top, q, sc.set(1, 1, 1));
-      tips.setMatrixAt(count + 14 + i, m);
+      sticks.set(count + i, p, q, 0.095 / S, (0.21 - i * 0.006) / S, 0.003 / S, top); // three fresh, freshly lit sticks
     });
-    sticks.instanceMatrix.needsUpdate = true; tips.instanceMatrix.needsUpdate = true;
+    sticks.commit();
   };
-  sticks.computeBoundingSphere(); tips.computeBoundingSphere();
-  grp.add(sticks, tips);
+  sticks.commit();
+  grp.add(...sticks.meshes);
   return { plumes, tips, light };
 }

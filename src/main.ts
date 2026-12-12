@@ -87,11 +87,12 @@ async function boot() {
   performance.mark('pmrem');
 
   await nextTask();
+  // the 桌裙 and 燈籠 skins (createMaterials) and the 匾額 (buildTemple) are painted with the 楷書 face: load it first
+  const kaiOK = await kaiP;
+  performance.mark('kai');
   const mats = createMaterials(mobile);
   performance.mark('materials');
   await nextTask();
-  const kaiOK = await kaiP;
-  performance.mark('kai');
   const temple = buildTemple(mats, mobile);
   performance.mark('temple');
   scene.add(temple.root);
@@ -286,40 +287,48 @@ async function boot() {
   const floorY = hY + 0.04;
   const restQ = (flatUp: boolean, yaw: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(flatUp ? Math.PI : 0, yaw, 0));
   // the pair rests on the red plate at the 龍邊 end of the lower table (hallA ⑤h)
-  const jiaobei = new Jiaobei(temple.hallContent, floorY, { x0: -6.9, x1: 6.9, z0: altar.tz2 + 0.46, z1: -7.6 },
+  // Landing zone: the bare floor tiles between the 跪凳 and the 下桌 skirt. The kneeler's altar-side edge is a wall for
+  // the block centres (6 cm margin > half a block), so a 筊 can never end up on or under the kneeler.
+  const kneel = temple.hallA.pads[0];
+  const kneelFront = kneel.z - kneel.hd;                     // altar-side edge of the 跪凳 footprint
+  const TOSS_Z1 = kneelFront - 0.06;
+  const jiaobei = new Jiaobei(temple.hallContent, floorY, { x0: kneel.x - 1.1, x1: kneel.x + 1.1, z0: altar.tz2 + 0.5, z1: TOSS_Z1 },
     temple.hallA.jiaobeiRest.map(r => ({ x: r.pos.clone(), q: restQ(r.flatUp, r.yaw) })));
-  // floor under the blocks: the thick 拜墊 and the 跪凳 are raised pads (rotated rectangles)
-  const pads = temple.hallA.pads;
-  jiaobei.floorAt = (x, z) => {
-    for (const p of pads) {
-      const dx = x - p.x, dz = z - p.z, c = Math.cos(p.rot), s = Math.sin(p.rot);
-      const u = dx * c - dz * s, v = dx * s + dz * c;
-      if (Math.abs(u) < p.hw && Math.abs(v) < p.hd) return p.top + (p.slope ?? 0) * v;
-    }
-    return floorY;
-  };
+  /** hands of a worshipper kneeling on the 跪凳, released toward the altar */
+  const TOSS_ORIGIN = new THREE.Vector3(kneel.x, floorY + 0.9, TOSS_Z1 - 0.01), TOSS_DIR = new THREE.Vector3(0, 0, -1);
+  /** where the pair comes down (≈ 0.55 m ahead of the kneeler) — framing target */
+  const TOSS_LAND = new THREE.Vector3(kneel.x, floorY, kneelFront - 0.6);
+  /** first-person 擲筊 view: standing beside and behind the 跪凳, a calm ~45° look down at the landing tiles */
+  const altarTossPose = (): Pose => ({ pos: new THREE.Vector3(kneel.x + 0.92, groundY(kneel.x + 0.92, kneel.z + 0.42) + EYE, kneel.z + 0.42), target: TOSS_LAND.clone().setY(floorY + 0.12), fov: fpFov() });
+  let fortuneTossId = -1;
   const tossCard = document.getElementById('toss-card')!;
   const tossTitle = document.getElementById('toss-title')!;
   const tossBody = document.getElementById('toss-body')!;
   const tossStatus = document.getElementById('toss-status')!;
   let tossW = 0, tossOpen = false;
   // 筊 knock on the floor (synced to the physics contact) and the verdict tail, both on the always-on interaction bus
-  jiaobei.onImpact = (strength, pan) => ambience.playJiaobeiClack(strength, pan);
+  jiaobei.onImpact = (strength, pan, i) => ambience.playJiaobeiClack(strength, pan, i);
+  // the AudioContext + its generated buffers are built on the first gesture anywhere, not inside the first throw
+  for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) addEventListener(ev, () => ambience.prewarm(), { once: true, capture: true, passive: true });
+  const _tossDir = new THREE.Vector3(), _toLand = new THREE.Vector3(), Y_AXIS = new THREE.Vector3(0, 1, 0);
+  /** throw the pair from the 跪凳 onto the tiles in front of it; false if a throw is still in the air */
   function startToss() {
-    if (jiaobei.state === 'flying') return;
+    if (jiaobei.state === 'flying') return false;
     ambience.unlock(); // inside the tap / key press: the knocks must be audible on the first toss
     tossCard.hidden = true;
     tossOpen = true;
     body.classList.add('tossing');
     tossStatus.textContent = '擲筊中…';
-    if (mode === 'explore' && fp.state === 'on') {
-      const f = fp.forward();
-      const o = fp.eye().addScaledVector(f, 0.3); o.y -= 0.4;
-      jiaobei.toss(o, f);
-      fp.lookAtPoint(fp.eye().addScaledVector(f, 1.0).setY(floorY));
-    } else {
-      jiaobei.toss(new THREE.Vector3(0, floorY + 0.85, altar.tz2 + 1.3), new THREE.Vector3(0, 0, -1));
+    _tossDir.copy(TOSS_DIR).applyAxisAngle(Y_AXIS, (Math.random() - 0.5) * 0.16);
+    jiaobei.toss(TOSS_ORIGIN, _tossDir);
+    // plain 擲筊 in first person: turn toward the landing tiles only if they are well out of view (the 求籤 view is
+    // already framed on them, so it never moves)
+    if (mode === 'explore' && fp.state === 'on' && !fortune.open) {
+      _toLand.copy(TOSS_LAND).sub(fp.eye()).normalize();
+      const look = fp.lookTarget.clone().sub(camera.position).normalize();
+      if (look.dot(_toLand) < Math.cos(0.5)) fp.lookAtPoint(TOSS_LAND);
     }
+    return true;
   }
   function closeToss(resetBlocks = false) {
     tossOpen = false;
@@ -332,6 +341,7 @@ async function boot() {
     ambience.playJiaobeiResult(r.verdict);
     const t = VERDICT_TEXT[r.verdict];
     if (fortune.state === 'tossing') {
+      if (r.id !== fortuneTossId) return; // a stale plain toss never counts for the 籤
       // 求籤 confirmation: the verdict goes to the 籤 panel, not the plain 擲筊 card
       tossStatus.textContent = `${t.title}：${t.body}`;
       tossOpen = false;
@@ -354,8 +364,6 @@ async function boot() {
   const tubeFloor = groundY(FORTUNE_TUBE.x - 0.95, FORTUNE_TUBE.z);
   /** standing a step west of the 籤筒, looking down into its mouth */
   const tubePose = (): Pose => ({ pos: new THREE.Vector3(FORTUNE_TUBE.x - 0.95, tubeFloor + EYE, FORTUNE_TUBE.z + 0.1), target: new THREE.Vector3(FORTUNE_TUBE.x, tubeFloor + 0.95, FORTUNE_TUBE.z), fov: fpFov() });
-  /** in front of the 下桌, between the 跪凳 and the table, looking at the floor where the 筊 will land */
-  const altarTossPose = (): Pose => ({ pos: new THREE.Vector3(0.35, groundY(0.35, -8.3) + EYE, -8.3), target: new THREE.Vector3(0.1, floorY, -9.5), fov: fpFov() });
   let fortunePending: 'draw' | 'toss' | null = null;
   const fortune = new FortuneFlow({
     shake: () => {
@@ -366,13 +374,13 @@ async function boot() {
     },
     toss: () => {
       ambience.unlock();
-      if (mode === 'explore') fortunePending = 'toss'; // walk to the altar first (tick), then throw
-      else startToss();
+      if (mode === 'explore' && !atTossPose()) { fortunePending = 'toss'; if (fp.state === 'on') fp.jump(altarTossPose()); return; } // walk over once, then throw
+      fortuneThrow();
     },
     reset: () => {
       fortunePending = null;
       tube.reset();
-      if (jiaobei.state !== 'flying') jiaobei.reset();
+      jiaobei.reset(); // also ends a throw still in the air (its verdict is dropped)
       tossOpen = false;
       body.classList.remove('tossing');
     },
@@ -391,6 +399,18 @@ async function boot() {
     fortunePending = 'draw';
     if (fp.state === 'on') fp.jump(p);
   }
+  /** already standing at the 擲筊 spot (the view stays put for every throw of this 籤) */
+  function atTossPose() {
+    const p = altarTossPose().pos;
+    return fp.state === 'on' && Math.hypot(fp.pos.x - p.x, fp.pos.z - p.z) < 0.35;
+  }
+  /** one 求籤 throw: always launches (a leftover plain throw in the air is dropped), and only its own verdict counts */
+  function fortuneThrow() {
+    fortunePending = null;
+    jiaobei.abort();
+    startToss();
+    fortuneTossId = jiaobei.tossId;
+  }
   /** pending walks of the 求籤 flow, resolved once the first-person camera has arrived */
   function fortuneTick() {
     if (!fortunePending || mode !== 'explore' || fp.state !== 'on') return;
@@ -400,10 +420,8 @@ async function boot() {
       fortunePending = null;
       void fortune.start();
     } else {
-      const p = altarTossPose();
-      if (Math.hypot(fp.pos.x - p.pos.x, fp.pos.z - p.pos.z) > 0.6) { fp.jump(p); return; }
-      fortunePending = null;
-      startToss();
+      if (!atTossPose()) { fp.jump(altarTossPose()); return; }
+      fortuneThrow();
     }
   }
   document.getElementById('btn-toss-close')!.addEventListener('click', () => closeToss(true));
@@ -531,7 +549,7 @@ async function boot() {
   const tour: CamSample = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 40, aperture: 0, focus: 20 };
   const goal: CamSample = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 40, aperture: 0, focus: 20 };
   const up = new THREE.Vector3(0, 1, 0);
-  const TOSS_POS = new THREE.Vector3(0.7, 2.3, -8.15), TOSS_TGT = new THREE.Vector3(0, 0.95, -9.9);
+  const TOSS_POS = new THREE.Vector3(kneel.x + 0.95, floorY + 1.75, kneel.z + 0.55), TOSS_TGT = TOSS_LAND.clone().setY(floorY + 0.1);
   let aperture = 0, focus = 30;
   let readyAt = -1;
   const mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), mC = new THREE.Matrix4();
@@ -580,6 +598,13 @@ async function boot() {
     fpKeys: (keys: string[], ms: number) => new Promise<void>(res => { keys.forEach(k => dispatchEvent(new KeyboardEvent('keydown', { key: k }))); setTimeout(() => { keys.forEach(k => dispatchEvent(new KeyboardEvent('keyup', { key: k }))); res(); }, ms); }),
     toss: () => { startToss(); return jiaobei.state; },
     get lastToss() { return jiaobei.last; },
+    /** 筊 verification: last result, block bottoms, the 跪凳 footprint and the camera pose */
+    tossInfo: () => ({
+      state: jiaobei.state, id: jiaobei.tossId, last: jiaobei.last,
+      bottoms: [0, 1].map(i => +jiaobei.bottomY(i).toFixed(4)), floorY,
+      kneeler: { x: kneel.x, z: kneel.z, hw: kneel.hw, hd: kneel.hd, rot: kneel.rot },
+      cam: { p: camera.position.toArray().map(v => +v.toFixed(4)), q: camera.quaternion.toArray().map(v => +v.toFixed(5)) },
+    }),
     tossState: () => jiaobei.state,
     ring: () => ringBell(),
     interact: () => interact(nearAct()),

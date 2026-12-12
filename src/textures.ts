@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { canvasTex, heightToNormal } from './pbr';
+import { KAI } from './kai';
 
 // Procedural CanvasTextures for the hand-crafted surfaces Poly Haven can't supply:
 // lacquer, lattice doors, bronze, gilt carving, embroidery, beam painting, couplets, lanterns (匾額: scene/plaque.ts).
@@ -367,18 +368,22 @@ export function tableSkirt(text = '合境平安', W = 1024, H = 384): TexSet {
   const midY = (fy0 + fy1) / 2;
   cloud(fx0 + 70, fy0 + 52, 18, 1); cloud(fx1 - 70, fy0 + 52, 18, -1);
   cloud(fx0 + 70, fy1 - 60, 14, 1); cloud(fx1 - 70, fy1 - 60, 14, -1);
-  // characters in roundels
-  const chars = [...text];
+  // characters in roundels, read right → left as on a real 桌裙: 合境平安 appears 安 平 境 合 from left to right
+  const chars = [...text].reverse();
   const span = (fx1 - fx0) * 0.62, x0 = W / 2 - span / 2;
   chars.forEach((ch, i) => {
     const x = x0 + span * (i + 0.5) / chars.length;
     const r = Math.min(54, (fy1 - fy0) * 0.36);
     couched(() => { ctx.beginPath(); ctx.arc(x, midY, r, 0, Math.PI * 2); hx.beginPath(); hx.arc(x, midY, r, 0, Math.PI * 2); }, 3);
-    ctx.font = `700 ${r * 1.25}px ${BRUSH_FONT}`; hx.font = ctx.font;
+    // 楷書 (TW-Kai) couched in gold thread: a dark outline under the fill, and a slightly bolder stroke in the height map
+    ctx.font = `${r * 1.3}px ${KAI}`; hx.font = ctx.font;
     ctx.textAlign = hx.textAlign = 'center'; ctx.textBaseline = hx.textBaseline = 'middle';
-    ctx.fillStyle = goldD; ctx.fillText(ch, x + 1.5, midY + 3.5);
+    ctx.lineJoin = hx.lineJoin = 'round';
+    ctx.strokeStyle = goldD; ctx.lineWidth = 3.5; ctx.strokeText(ch, x + 1.2, midY + 3.2);
+    ctx.fillStyle = goldD; ctx.fillText(ch, x + 1.2, midY + 3.2);
+    ctx.strokeStyle = gold; ctx.lineWidth = 1.6; ctx.strokeText(ch, x, midY + 2);
     ctx.fillStyle = gold; ctx.fillText(ch, x, midY + 2);
-    hx.fillStyle = '#ffffff'; hx.fillText(ch, x, midY + 2);
+    hx.strokeStyle = hx.fillStyle = '#ffffff'; hx.lineWidth = 2.5; hx.strokeText(ch, x, midY + 2); hx.fillText(ch, x, midY + 2);
   });
   // gold thread texture: fine diagonal satin stitches modulating height in gold areas
   const hd = hx.getImageData(0, 0, W, H);
@@ -522,19 +527,28 @@ export function lanternSkin(text: string, W = 512, H = 512): TexSet {
     ex.fillStyle = 'rgba(0,0,0,0.45)'; ex.fillRect(0, y - 2, W, 4);
     hx.fillStyle = '#e0e0e0'; hx.fillRect(0, y - 2.5, W, 5);
   }
-  // calligraphy columns at u = 0.25 and 0.75 (front & back)
+  // calligraphy columns at u = 0.25 and 0.75 (front & back): TW-Kai 楷書 laid down like a loaded brush —
+  // a soft ink bleed into the paper, a thick stroke + fill body, and a few offset passes that build up the dark core
   const chars = [...text];
   const step = H * 0.5 / chars.length;
+  const fs = step * 0.98, k = fs / 100; // stroke widths scale with the glyph size (256 px mobile skins too)
   ctx.textAlign = ex.textAlign = 'center'; ctx.textBaseline = ex.textBaseline = 'middle';
-  ctx.font = ex.font = `700 ${step * 0.95}px ${BRUSH_FONT}`;
+  ctx.font = ex.font = `${fs}px ${KAI}`;
+  ctx.lineJoin = ex.lineJoin = 'round'; ctx.lineCap = ex.lineCap = 'round';
+  const passes: [number, number][] = [[0, 0], [0.9, 0.4], [-0.6, 0.8], [0.4, -0.7]];
   for (const u of [0.25, 0.75]) {
     chars.forEach((ch, i) => {
       // canvas y down = texture v down → first char on top
       const y = H * 0.25 + step * (i + 0.5);
       ctx.save(); ctx.translate(u * W, y); ctx.scale(0.62, 1); // compensate for lathe u stretch around the belly
-      ctx.fillStyle = 'rgba(22,12,8,0.92)'; ctx.fillText(ch, 0, 0); ctx.restore();
+      ctx.strokeStyle = 'rgba(40,10,6,0.35)'; ctx.lineWidth = 7 * k; ctx.strokeText(ch, 0, 0);   // 暈: ink bleeding into the paper
+      ctx.strokeStyle = 'rgba(22,10,7,0.9)'; ctx.lineWidth = 3.6 * k;
+      ctx.fillStyle = 'rgba(18,9,6,0.94)';
+      for (const [dx, dy] of passes) { ctx.strokeText(ch, dx * k, dy * k); ctx.fillText(ch, dx * k, dy * k); }
+      ctx.restore();
       ex.save(); ex.translate(u * W, y); ex.scale(0.62, 1);
-      ex.fillStyle = 'rgba(0,0,0,0.88)'; ex.fillText(ch, 0, 0); ex.restore();
+      ex.strokeStyle = ex.fillStyle = 'rgba(0,0,0,0.9)'; ex.lineWidth = 4.5 * k;
+      ex.strokeText(ch, 0, 0); ex.fillText(ch, 0, 0); ex.restore();
     });
   }
   speckle(ctx, W, H, 6);

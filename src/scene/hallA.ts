@@ -11,7 +11,7 @@ import { FORTUNE_TUBE } from './fortuneTube';
 // 正殿 Direction A「香火鼎盛老廟」(ref. 龍山寺 × 行天宮). Standing in the hall FACING the shrine:
 // 龍邊 = viewer's right (+x, flow in), 虎邊 = viewer's left (−x, flow out). Deliberately not mirrored.
 //   龍邊 along the east wall: ① 取香金紙／香油錢桌 → ② 貼牆紅木功德箱 → ③ 大竹籤筒 + 六十甲子籤詩櫃 (interior.ts)
-//   中軸: ④ 三張微錯位厚拜墊 + 木跪凳 → ⑤ 下桌七樣供品 → ⑥ 頂桌香爐・劍蘭・油燈 → ⑦ 神龕 (shrine.ts)
+//   中軸: ④ 置中斜式紅皮跪凳（高邊朝神桌） → ⑤ 下桌七樣供品 → ⑥ 頂桌香爐・劍蘭・油燈 → ⑦ 神龕 (shrine.ts)
 //   overhead: 「忠義千秋」匾 tilted 15°, 八仙彩 on the front beam and over the door, a pair of swaying 宮燈
 //   虎邊 along the west wall: ⑧ 暖金點陣光明燈牆 (one emissive texture, no lights) → ⑨ 平安符架 + 結緣經書架
 // Draw calls: everything small shares the `propAtlas` material (colour swatches + calligraphy labels);
@@ -19,7 +19,7 @@ import { FORTUNE_TUBE } from './fortuneTube';
 // valance, and one mesh per 宮燈 (2). No point lights.
 
 type Box = { x0: number; x1: number; z0: number; z1: number };
-/** A raised flat pad on the floor (拜墊 / 跪凳) — used by the 筊 physics as floor height. */
+/** The 跪凳 footprint on the floor (rotated rectangle) — the 筊 landing zone is kept outside it. */
 export interface Pad { x: number; z: number; rot: number; hw: number; hd: number; top: number; /** rise per metre along the pad's local +z (toward the worshipper), 0 = flat */ slope?: number }
 export interface HallA {
   bounds: Box[];
@@ -127,30 +127,14 @@ export function buildHallA(b: Builder, content: THREE.Group, hY: number, altar: 
   }
 
   // =============================== 中軸 ===============================
-  // ④ three thick red 拜墊, each turned a few degrees and unevenly spaced, + a wooden 跪凳
+  // ④ one 斜式紅皮跪凳, centred on the axis (no floor cushions: the 筊 land on the bare tiles between it and the 下桌)
   const pads: Pad[] = [];
   {
-    const cw = 0.6, cd = 0.48, rr = 0.1;
-    const shape = new THREE.Shape();
-    shape.moveTo(-cw / 2 + rr, -cd / 2);
-    shape.lineTo(cw / 2 - rr, -cd / 2); shape.quadraticCurveTo(cw / 2, -cd / 2, cw / 2, -cd / 2 + rr);
-    shape.lineTo(cw / 2, cd / 2 - rr); shape.quadraticCurveTo(cw / 2, cd / 2, cw / 2 - rr, cd / 2);
-    shape.lineTo(-cw / 2 + rr, cd / 2); shape.quadraticCurveTo(-cw / 2, cd / 2, -cw / 2, cd / 2 - rr);
-    shape.lineTo(-cw / 2, -cd / 2 + rr); shape.quadraticCurveTo(-cw / 2, -cd / 2, -cw / 2 + rr, -cd / 2);
-    const base = new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.025, bevelSegments: 3, curveSegments: 5 });
-    base.rotateX(-Math.PI / 2).translate(0, 0.02, 0); // 0 … 0.12 m
-    const C = [{ x: -0.97, z: -9.04, r: deg(4) }, { x: 0.05, z: -9.17, r: deg(-3) }, { x: 0.94, z: -8.99, r: deg(5) }];
-    for (const c of C) {
-      b.add('cushion', base.clone().rotateY(c.r).translate(c.x, floor, c.z), false);
-      b.add('gilt', new THREE.CylinderGeometry(0.1, 0.1, 0.004, 20).translate(c.x, floor + 0.122, c.z), false);  // embroidered roundel
-      b.add('gilt', new THREE.TorusGeometry(0.1, 0.005, 4, 20).rotateX(Math.PI / 2).translate(c.x, floor + 0.124, c.z), false);
-      pads.push({ x: c.x, z: c.z, rot: c.r, hw: cw / 2 + 0.02, hd: cd / 2 + 0.02, top: floor + 0.12 });
-    }
-    // 斜式跪凳 (the old-temple kneeler): 前低後高 — the low edge faces the altar (local −z), the high edge is toward the
-    // worshipper (local +z). 66 cm wide × 38 cm deep, 14 cm at the front → 22 cm at the back (12° slope), a deep-stained
-    // wooden box under a thick, round-edged dark-red leather cushion.
+    // 斜式跪凳 (the old-temple kneeler), built with its low edge on local −z and turned 180°: the HIGH edge (22 cm) faces
+    // the altar and the LOW edge (14 cm) the door, so the worshipper kneels on the slope facing 關聖帝君.
+    // 66 cm wide × 38 cm deep (12° slope), a deep-stained wooden box under a thick, round-edged dark-red leather cushion.
     {
-      const kx = 0.08, kz = -8.5, kr = deg(-2);
+      const kx = 0, kz = -9.0, kr = Math.PI;
       const KW = 0.66, KD = 0.38, F = 0.14, TILT = deg(12), tn = Math.tan(TILT);
       const CUSH = 0.056;                                   // cushion thickness (bevelled slab)
       const yTop = (v: number) => F + (v + KD / 2) * tn;     // top surface of the cushion at local depth v

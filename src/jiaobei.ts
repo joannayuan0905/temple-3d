@@ -4,13 +4,14 @@ import { patchIntroMat } from './materials';
 // 筊杯: a pair of red-lacquered crescent blocks (≈ 8.5 × 4 × 2.2 cm): flat inner face (陽面) and
 // rounded convex back (陰面). Tossed with a tiny custom rigid-body simulation (gravity, angular
 // momentum with a full inertia tensor, sequential contact impulses with restitution + Coulomb friction
-// against the floor, a soft boundary at the altar skirt, block–block repulsion). The verdict is read
-// from each block's final orientation: flat-face normal up = 陽, down = 陰; anything near-vertical
-// (立筊 on its edge) is re-tossed.
+// against the floor, soft walls that keep the landing on the bare tiles between the 跪凳 and the 下桌,
+// block–block repulsion). Every toss ends in exactly one verdict: when both blocks are still (or after a
+// hard time limit) each block is laid on whichever face its final tilt is closer to, and the verdict is
+// read from that pose (flat-face normal up = 陽, down = 陰). No silent re-tosses.
 
 export type Face = 'flat' | 'round';
 export type Verdict = 'sheng' | 'xiao' | 'yin';
-export interface TossResult { verdict: Verdict; faces: [Face, Face]; retries: number; ms: number; normalsY: [number, number] }
+export interface TossResult { id: number; verdict: Verdict; faces: [Face, Face]; ms: number; forced: boolean; normalsY: [number, number]; pos: [[number, number, number], [number, number, number]] }
 
 export const VERDICT_TEXT: Record<Verdict, { title: string; body: string }> = {
   sheng: { title: '聖筊（一平一凸）', body: '神明應允，可以去做。' },
@@ -83,13 +84,22 @@ interface Body {
   x: THREE.Vector3; v: THREE.Vector3;
   q: THREE.Quaternion; w: THREE.Vector3;
   still: number;
+  /** rest probe: pose sampled every PROBE seconds */
+  probeT: number; probeX: THREE.Vector3; probeQ: THREE.Quaternion;
   contact: boolean;
   /** simulation clock of the last audible floor hit (debounce) */
   lastHit: number;
   hits: number;
 }
 
-const _r = new THREE.Vector3(), _vp = new THREE.Vector3(), _j = new THREE.Vector3(), _tmp = new THREE.Vector3(), _tmp2 = new THREE.Vector3();
+const _r = new THREE.Vector3(), _vp = new THREE.Vector3(), _j = new THREE.Vector3(), _tmp = new THREE.Vector3(), _tmp2 = new THREE.Vector3(), _t = new THREE.Vector3();
+const _e = new THREE.Euler();
+/** simulation budget: 1/240 s steps, at most this many per frame (a slow frame slows the throw down instead of freezing it) */
+const STEP = 1 / 240, MAX_STEPS = 48;
+/** a block counts as settled after this long below the rest thresholds */
+const STILL_T = 0.3, PROBE = 0.1;
+/** hard limits: simulated seconds / wall-clock ms after which the blocks are laid down and the verdict is read */
+const SIM_LIMIT = 3.2, REAL_LIMIT = 6000;
 const _qi = new THREE.Quaternion(), _dq = new THREE.Quaternion();
 
 export class Jiaobei {
@@ -105,16 +115,18 @@ export class Jiaobei {
   private invI: THREE.Vector3;
   private t0 = 0;
   private simT = 0;
-  private retries = 0;
   private origin = new THREE.Vector3();
   private dir = new THREE.Vector3();
   private rest: { x: THREE.Vector3; q: THREE.Quaternion }[] = [];
-  /** Optional floor height lookup (e.g. the raised 拜墊 tops); defaults to the flat hall floor. */
-  floorAt: ((x: number, z: number) => number) | null = null;
+  /** number of tosses started (each gets exactly one onResult) */
+  tossId = 0;
+  /** lowest contact-sample offset below the centre (for the airborne broad phase) */
+  private reach = 0;
 
   constructor(parent: THREE.Object3D, private floorY: number, private bounds: { x0: number; x1: number; z0: number; z1: number }, restSpots: { x: THREE.Vector3; q: THREE.Quaternion }[]) {
     const { geo, samples } = crescent();
     this.samples = samples;
+    this.reach = Math.max(...samples.map(s => s.length())) + 0.002;
     const mat = patchIntroMat(new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.35, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.25 }));
     // box-approximated inertia of the block (L × T × W)
     const L = LEN, T = THICK * 0.8, W = 2 * HALF_W + 0.006;
@@ -125,7 +137,7 @@ export class Jiaobei {
       mesh.name = 'jiaobei';
       mesh.castShadow = false; mesh.receiveShadow = true;
       this.group.add(mesh);
-      this.bodies.push({ mesh, x: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), still: 0, contact: false, lastHit: -1, hits: 0 });
+      this.bodies.push({ mesh, x: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), still: 0, probeT: 0, probeX: new THREE.Vector3(), probeQ: new THREE.Quaternion(), contact: false, lastHit: -1, hits: 0 });
     }
     parent.add(this.group);
     this.reset();
@@ -140,15 +152,17 @@ export class Jiaobei {
     });
   }
 
-  /** Toss both blocks from `origin` (hand height) along the horizontal direction `dir`. */
+  /** Toss both blocks from `origin` (hand height) along the horizontal direction `dir`. Returns false while a toss is in the air. */
   toss(origin: THREE.Vector3, dir: THREE.Vector3) {
-    this.retries = 0;
+    if (this.state === 'flying') return false;
+    this.tossId++;
     this.t0 = performance.now();
     this.clock = 0;
     for (const b of this.bodies) { b.lastHit = -1; b.hits = 0; }
     this.last = null;
     this.origin.copy(origin); this.dir.copy(dir).setY(0).normalize();
     this.launch();
+    return true;
   }
 
   private launch() {
@@ -158,12 +172,13 @@ export class Jiaobei {
     this.bodies.forEach((b, i) => {
       const sgn = i ? 1 : -1;
       b.x.copy(this.origin).addScaledVector(side, sgn * 0.045);
-      const fwd = 0.85 + Math.random() * 0.45;
-      b.v.copy(this.dir).multiplyScalar(fwd).addScaledVector(side, sgn * (0.08 + Math.random() * 0.18)).setY(0.6 + Math.random() * 0.7);
+      // an underhand release from kneeling height: a short arc that lands ≈ 0.4–0.7 m ahead
+      const fwd = 0.7 + Math.random() * 0.35;
+      b.v.copy(this.dir).multiplyScalar(fwd).addScaledVector(side, sgn * (0.03 + Math.random() * 0.08)).setY(0.9 + Math.random() * 0.5);
       // held flat faces together (as you hold them in prayer), then released with a random tumble
-      b.q.setFromEuler(new THREE.Euler(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28));
+      b.q.setFromEuler(_e.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28));
       b.w.set((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 30);
-      b.still = 0;
+      b.still = 0; b.contact = false; b.probeT = 0; b.probeX.copy(b.x); b.probeQ.copy(b.q);
     });
   }
 
@@ -190,8 +205,7 @@ export class Jiaobei {
   private step(h: number) {
     this.clock += h;
     for (const [bi, b] of this.bodies.entries()) {
-      // floor under this block (cushion tops are flat, so one lookup at the centre is enough)
-      const floorY = this.floorAt ? this.floorAt(b.x.x, b.x.z) : this.floorY;
+      const floorY = this.floorY;
       b.v.y -= G * h;
       b.x.addScaledVector(b.v, h);
       // q += ½ ω q h
@@ -200,7 +214,9 @@ export class Jiaobei {
       // contacts with the floor
       let deepest = 0, impact = 0;
       b.contact = false;
-      for (let iter = 0; iter < 2; iter++) {
+      // broad phase: clearly airborne → no contact sampling at all (most of the flight)
+      const airborne = b.x.y - this.reach > floorY + 0.002;
+      for (let iter = 0; iter < (airborne ? 0 : 2); iter++) {
         for (const s of this.samples) {
           _r.copy(s).applyQuaternion(b.q);
           const py = b.x.y + _r.y;
@@ -221,7 +237,7 @@ export class Jiaobei {
           const tv = _tmp.set(_vp.x, 0, _vp.z);
           const vt = tv.length();
           if (vt > 1e-5) {
-            const t = tv.divideScalar(vt).clone();
+            const t = _t.copy(tv.divideScalar(vt));
             const jt = Math.min(vt / this.kAlong(b, _r, t), 0.45 * jn);
             this.impulseAt(b, _r, t.multiplyScalar(-jt));
           }
@@ -238,6 +254,8 @@ export class Jiaobei {
         // rolling resistance / air drag near the floor so it settles instead of rocking forever
         b.w.multiplyScalar(Math.exp(-h * 3.2));
         b.v.x *= Math.exp(-h * 1.2); b.v.z *= Math.exp(-h * 1.2);
+        // once the bouncing is over, lacquer on stone stops quickly: damp the last rocking on the dome
+        if (b.v.lengthSq() < 0.15 * 0.15) { b.w.multiplyScalar(Math.exp(-h * 6)); b.v.x *= Math.exp(-h * 4); b.v.z *= Math.exp(-h * 4); }
       }
       // soft walls: altar skirt / hall area
       const B = this.bounds;
@@ -264,30 +282,44 @@ export class Jiaobei {
 
   update(dt: number) {
     if (this.state !== 'flying') return;
-    const h = 1 / 240;
-    // keep the simulation close to real time even at very low frame rates (software GL ≈ 1–5 fps)
-    const n = Math.max(1, Math.min(240, Math.ceil(Math.min(dt, 1.0) / h)));
-    for (let i = 0; i < n; i++) this.step(h);
-    this.simT += n * h;
+    const h = STEP;
+    // real time on normal devices; a long frame (tab switch, software GL) is capped so one frame never stalls
+    const n = Math.max(1, Math.min(MAX_STEPS, Math.ceil(Math.min(dt, 0.25) / h)));
     let allStill = true;
-    for (const b of this.bodies) {
-      b.mesh.position.copy(b.x); b.mesh.quaternion.copy(b.q);
-      const quiet = b.contact && b.v.length() < 0.02 && b.w.length() < 0.35;
-      b.still = quiet ? b.still + n * h : 0;
-      if (b.still < 0.4) allStill = false;
+    for (let i = 0; i < n; i++) {
+      this.step(h);
+      allStill = true;
+      for (const b of this.bodies) {
+        // at rest = it has stopped going anywhere: sampled every 0.1 s, moved < 2 mm and turned < 2° (velocity
+        // thresholds alone never trip for a block leaning on its dome, whose contact solver keeps micro-jittering)
+        b.probeT += h;
+        if (b.probeT >= PROBE) {
+          b.probeT = 0;
+          const moved = b.x.distanceTo(b.probeX), turned = b.q.angleTo(b.probeQ);
+          b.still = b.contact || b.x.y - this.floorY < 0.05 ? (moved < 0.002 && turned < 0.035 ? b.still + PROBE : 0) : 0;
+          b.probeX.copy(b.x); b.probeQ.copy(b.q);
+        }
+        if (b.still < STILL_T) allStill = false;
+      }
+      if (allStill) break;
     }
-    // real-time safety net: whatever the frame rate or re-tosses, a verdict appears within ~12 s
-    const overdue = performance.now() - this.t0 > 12000;
-    if (allStill || this.simT > 7 || overdue) this.finish(overdue);
+    this.simT += n * h;
+    for (const b of this.bodies) { b.mesh.position.copy(b.x); b.mesh.quaternion.copy(b.q); }
+    // (the wall-clock limit only applies once the pair has come down, so a very slow device never ends a throw mid-air)
+    const overdue = this.simT > SIM_LIMIT || (performance.now() - this.t0 > REAL_LIMIT && this.simT > 1.2);
+    if (allStill || overdue) this.finish(!allStill);
   }
 
-  /** Lay a block down on whichever face (flat or dome) is closer to its current tilt. */
+  /** End the current toss now (e.g. the panel was closed mid-air): no verdict, blocks back on the plate. */
+  abort() { if (this.state === 'flying') this.reset(); }
+
+  /** Lay a block down on whichever face (flat or dome) is closer to its current tilt, resting exactly on the floor. */
   private settleFlat(b: Body) {
     const up = this.normalY(b) >= 0;
     const fwd = _tmp.set(1, 0, 0).applyQuaternion(b.q).setY(0);
     const yaw = fwd.lengthSq() > 1e-6 ? Math.atan2(-fwd.z, fwd.x) : 0;
-    b.q.setFromEuler(new THREE.Euler(up ? Math.PI : 0, yaw, 0));
-    const floorY = this.floorAt ? this.floorAt(b.x.x, b.x.z) : this.floorY;
+    b.q.setFromEuler(_e.set(up ? Math.PI : 0, yaw, 0));
+    const floorY = this.floorY;
     // lowest contact sample decides the resting height
     let lo = Infinity;
     for (const s of this.samples) lo = Math.min(lo, _r.copy(s).applyQuaternion(b.q).y);
@@ -296,21 +328,38 @@ export class Jiaobei {
     b.mesh.position.copy(b.x); b.mesh.quaternion.copy(b.q);
   }
 
-  private finish(force = false) {
-    if (force) for (const b of this.bodies) if (Math.abs(this.normalY(b)) < 0.8) this.settleFlat(b);
-    const ny = this.bodies.map(b => this.normalY(b)) as [number, number];
-    if (!force && ny.some(y => Math.abs(y) < 0.8) && this.retries < 6) {
-      // 立筊 / leaning on the other block: pick them up and toss again
-      this.retries++;
-      this.launch();
-      return;
+  private finish(forced: boolean) {
+    // the final pose decides: a block that is still rocking / on its edge / leaning tips onto its nearer face.
+    // Blocks already lying flat keep their pose (only nudged to sit exactly on the floor).
+    for (const b of this.bodies) {
+      if (forced || Math.abs(this.normalY(b)) < 0.9) this.settleFlat(b);
+      else this.dropToFloor(b);
     }
+    const ny = this.bodies.map(b => this.normalY(b)) as [number, number];
     const faces = ny.map(y => (y > 0 ? 'flat' : 'round')) as [Face, Face];
     const flats = faces.filter(f => f === 'flat').length;
     const verdict: Verdict = flats === 1 ? 'sheng' : flats === 2 ? 'xiao' : 'yin';
     this.state = 'result';
-    this.last = { verdict, faces, retries: this.retries, ms: Math.round(performance.now() - this.t0), normalsY: ny };
+    const p = this.bodies.map(b => [b.x.x, b.x.y, b.x.z].map(v => +v.toFixed(4))) as TossResult['pos'];
+    this.last = { id: this.tossId, verdict, faces, ms: Math.round(performance.now() - this.t0), forced, normalsY: ny, pos: p };
     this.onResult?.(this.last);
+  }
+
+  /** keep the settled orientation, but rest the lowest point exactly on the floor (no sinking, no hovering) */
+  private dropToFloor(b: Body) {
+    let lo = Infinity;
+    for (const s of this.samples) lo = Math.min(lo, _r.copy(s).applyQuaternion(b.q).y);
+    b.x.y = this.floorY - lo;
+    b.v.set(0, 0, 0); b.w.set(0, 0, 0);
+    b.mesh.position.copy(b.x); b.mesh.quaternion.copy(b.q);
+  }
+
+  /** world-space lowest point of a block (verification) */
+  bottomY(i: number) {
+    const b = this.bodies[i];
+    let lo = Infinity;
+    for (const s of this.samples) lo = Math.min(lo, _r.copy(s).applyQuaternion(b.q).y);
+    return b.x.y + lo;
   }
 
   /** centre of the two blocks (for framing the landing) */

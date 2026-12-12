@@ -16,6 +16,8 @@ export class Ambience {
   private timer = 0;
   private busy = false;
   private noise!: AudioBuffer;
+  private clackBus: { g: GainNode; p: StereoPannerNode }[] = [];
+  private resultBus: GainNode | null = null;
   /** how many times each interaction sound was triggered, and any AudioContext error (read by the automated checks) */
   stats: Record<string, number> = { ring: 0, clack: 0, jiaobeiResult: 0, incense: 0, shake: 0, errors: 0 };
   lastError = '';
@@ -72,6 +74,12 @@ export class Ambience {
     });
   }
 
+  /** Build the context + generated buffers ahead of time (first user gesture anywhere), so the first 擲筊 / 敲鐘
+   *  doesn't pay for the impulse response and noise generation in the same frame as the throw. */
+  prewarm() {
+    try { this.unlock(); } catch (e) { this.stats.errors++; this.lastError = String(e); }
+  }
+
   /** Make sure the context exists and is running (must be called inside a user gesture the first time). */
   unlock() {
     if (!this.ctx) this.init();
@@ -117,13 +125,15 @@ export class Ambience {
   }
 
   /** 擲筊 landing: one dry, bright wooden "叩" (call it when a block actually hits the floor; strength 0–1) */
-  playJiaobeiClack(strength = 1, pan = 0) {
+  playJiaobeiClack(strength = 1, pan = 0, index = 0) {
     this.stats.clack++;
     this.safe(ctx => {
       const t = ctx.currentTime + 0.005, s = Math.max(0.2, Math.min(1, strength));
-      const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan));
-      const bus = ctx.createGain(); bus.gain.value = 0.5 * s;
-      bus.connect(p); p.connect(this.bellBus);
+      // one persistent gain → panner chain per block (built once, reused by every knock)
+      const ch = (this.clackBus[index & 1] ??= (() => { const g = ctx.createGain(), p = ctx.createStereoPanner(); g.connect(p).connect(this.bellBus); return { g, p }; })());
+      ch.p.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), t);
+      ch.g.gain.setValueAtTime(0.5 * s, t);
+      const bus = ch.g;
       const jit = 0.94 + Math.random() * 0.14;
       this.burst(ctx, bus, t, 2300 * jit, 1.6, 0.9, 0.035);          // the crack of lacquer on stone
       this.burst(ctx, bus, t, 900 * jit, 2.2, 0.7, 0.05);            // the wooden knock
@@ -137,8 +147,7 @@ export class Ambience {
     this.stats.jiaobeiResult++;
     this.safe(ctx => {
       const t = ctx.currentTime + 0.12;
-      const bus = ctx.createGain(); bus.gain.value = 0.2;
-      bus.connect(this.bellBus); bus.connect(this.reverb);
+      const bus = (this.resultBus ??= (() => { const g = ctx.createGain(); g.gain.value = 0.2; g.connect(this.bellBus); g.connect(this.reverb); return g; })());
       if (verdict === 'sheng') {
         this.tone(ctx, bus, t, 1568, 0.7, 2.6, 0.006);        // G6 清磬
         this.tone(ctx, bus, t, 1568 * 2.01, 0.28, 1.5, 0.006);
