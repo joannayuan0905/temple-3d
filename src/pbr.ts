@@ -104,3 +104,35 @@ export function canvasTex(c: HTMLCanvasElement, srgb: boolean, repeat = true, an
   t.needsUpdate = true;
   return t;
 }
+
+const TEX_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap'] as const;
+
+/**
+ * The one place texture sampling quality is set: every material texture in `root` gets trilinear mipmapping
+ * (LinearMipmapLinear min / Linear mag) and the GPU's maximum anisotropic filtering (doors, jambs, pots, leaves, bark
+ * stay crisp at grazing angles). `cap` limits it on mobile. Call before the first upload (re-flags already-uploaded ones).
+ */
+export function applyTextureQuality(root: THREE.Object3D, maxAniso: number, cap = Infinity) {
+  const aniso = Math.max(1, Math.min(maxAniso, cap));
+  const seen = new Set<THREE.Texture>();
+  root.traverse(o => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const rec = m as unknown as Record<string, unknown>;
+      for (const k of TEX_SLOTS) {
+        const t = rec[k] as THREE.Texture | null | undefined;
+        if (!t || !t.isTexture || seen.has(t) || (t as THREE.DataTexture).isDataTexture) continue;
+        seen.add(t);
+        if (t.anisotropy === aniso && t.minFilter === THREE.LinearMipmapLinearFilter && t.generateMipmaps) continue;
+        t.anisotropy = aniso;
+        t.generateMipmaps = true;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+        t.magFilter = THREE.LinearFilter;
+        const img = t.image as { width?: number } | undefined;
+        if (t.version > 0 && img && img.width) t.needsUpdate = true;
+      }
+    }
+  });
+  return seen.size;
+}

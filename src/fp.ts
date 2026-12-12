@@ -58,7 +58,7 @@ export function buildColliders(extra: Box[]): Box[] {
   sym(G.centerHalf, G.sideOpen[0], G.wallZ - 0.2, G.wallZ + 0.2);
   sym(G.sideOpen[1], G.x1, G.wallZ - 0.2, G.wallZ + 0.2);
   sym(7.68, 8.02, G.backCols, G.frontCols);
-  sym(G.centerHalf - 0.16, G.centerHalf + 0.02, G.wallZ - 1.65, G.wallZ - 0.05);
+  sym(G.centerHalf - 0.18, G.centerHalf + 0.02, G.wallZ - 1.84, G.wallZ - 0.05);
   for (const x of [-7.6, -5.4, -2.1, 2.1, 5.4, 7.6]) { post(x, G.frontCols, 0.28); post(x, G.backCols, 0.28); }
   // censer pedestal, planters, the two courtyard bamboo clumps
   post(L.burner.x, L.burner.z, 0.7); // scaled 天公爐 pedestal (octagon r ≈ 0.53 m) + 0.17 m buffer so the bowl never fills the screen

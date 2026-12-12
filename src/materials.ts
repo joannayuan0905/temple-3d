@@ -149,6 +149,8 @@ export interface Mats {
   woodDeepV: THREE.MeshStandardMaterial;     // same, grain along v (jambs, stiles, posts)
   doorGate: THREE.MeshStandardMaterial;      // panelled 三川門 leaf with brass 門釘
   doorPanel: THREE.MeshStandardMaterial;     // panelled leaf (hall door back, side-door leaves)
+  doorBrass: THREE.MeshStandardMaterial;     // 門釘 / 鋪首銜環
+  doorIron: THREE.MeshStandardMaterial;      // 鉸鏈 straps + rivets
   leather: THREE.MeshStandardMaterial;       // 跪凳 cushion
   bronze: THREE.MeshStandardMaterial;
   bronzeBand: THREE.MeshStandardMaterial;
@@ -219,7 +221,8 @@ export function createMaterials(mobile: boolean): Mats {
   const lq = T.lacquer(ts);
   lq.map.repeat.set(1.2, 0.35); lq.normal.repeat.set(1.2, 0.35); lq.rough!.repeat.set(1.2, 0.35);
   const lqWood = retile(fineWood, 2.0, 0.6); // wood pores under the lacquer on cylinder UVs
-  const door = T.latticeDoor(ts);
+  // door textures: desktop 768–880 wide × 1536–2048 tall (were 330–512 × 1024–1100) so stiles, 線腳 and lattice stay crisp up close
+  const door = T.latticeDoor(mobile ? 256 : 768);
   const br = T.bronze(ts);
   const band = T.reliefBand(mobile ? 512 : 1024, mobile ? 64 : 128);
   band.map.repeat.set(3, 1); band.normal.repeat.set(3, 1);
@@ -232,10 +235,11 @@ export function createMaterials(mobile: boolean): Mats {
   ea.map.repeat.set(0.125, 0.125); ea.normal.repeat.set(0.125, 0.125);
   bk.map.repeat.set(0.6, 0.6); bk.normal.repeat.set(0.6, 0.6);
   const cp1 = T.couplet('檐下清風留古意'), cp2 = T.couplet('爐前細煙證初心');
-  const dwH = T.deepWood(false, ts), dwV = T.deepWood(true, ts);
+  const dwH = T.deepWood(false, mobile ? 256 : 768), dwV = T.deepWood(true, mobile ? 256 : 768); // jambs / door edges (was 512)
   for (const t of [dwH.map, dwH.normal, dwV.map, dwV.normal]) t.repeat.set(1.1, 1.1);
-  const pdGate = T.panelDoor(mobile ? 256 : 440, mobile ? 596 : 1024, true);
-  const pdHall = T.panelDoor(mobile ? 192 : 330, mobile ? 640 : 1100, false);
+  // (the 三川門 門釘 are real brass geometry now — temple.ts — so the gate texture no longer paints them)
+  const pdGate = T.panelDoor(mobile ? 384 : 880, mobile ? 896 : 2048, true, false);
+  const pdHall = T.panelDoor(mobile ? 256 : 600, mobile ? 860 : 2048, false);
   const lth = T.leather(mobile ? 128 : 256);
   lth.map.repeat.set(4, 4); lth.normal.repeat.set(4, 4);
   const ashBed = T.ashBed(mobile ? 256 : 512);
@@ -262,8 +266,11 @@ export function createMaterials(mobile: boolean): Mats {
     door: std({ map: door.map, normalMap: door.normal, normalScale: new THREE.Vector2(1, 1), emissiveMap: door.emis, emissive: new THREE.Color('#ffb066'), emissiveIntensity: 0.0, roughness: 0.72 }),
     woodDeep: std({ map: dwH.map, normalMap: dwH.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.62, metalness: 0 }),
     woodDeepV: std({ map: dwV.map, normalMap: dwV.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.62, metalness: 0 }),
-    doorGate: std({ map: pdGate.map, normalMap: pdGate.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.6, metalness: 0.05 }),
-    doorPanel: std({ map: pdHall.map, normalMap: pdHall.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.62, metalness: 0 }),
+    doorGate: std({ map: pdGate.map, normalMap: pdGate.normal, normalScale: new THREE.Vector2(1.1, 1.1), roughnessMap: pdGate.rough, roughness: 1, metalness: 0.02 }),
+    doorPanel: std({ map: pdHall.map, normalMap: pdHall.normal, normalScale: new THREE.Vector2(1.1, 1.1), roughnessMap: pdHall.rough, roughness: 1, metalness: 0 }),
+    // door hardware: polished brass (門釘, 鋪首銜環) and blackened iron (鉸鏈 straps) — clear highlights against the lacquer
+    doorBrass: std({ color: '#c49a52', metalness: 0.85, roughness: 0.3, envMapIntensity: 1.4 }),
+    doorIron: std({ color: '#2b2724', metalness: 0.6, roughness: 0.42, envMapIntensity: 1.2 }),
     leather: std({ map: lth.map, normalMap: lth.normal, normalScale: new THREE.Vector2(0.28, 0.28), roughness: 0.58, metalness: 0, color: '#d9b6ae' }),
     bronze: std({ map: br.map, normalMap: br.normal, roughnessMap: br.rough, roughness: 0.92, metalness: 0.22, color: '#d8ccb8' }),
     bronzeBand: std({ map: band.map, normalMap: band.normal, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.8, metalness: 0.2, color: '#b0a088' }),

@@ -234,3 +234,25 @@ export class Builder {
     return { meshes, lines };
   }
 }
+
+/**
+ * A box split into its six faces [+x, −x, +y, −y, +z, −z], each its own geometry with the box's 0–1 UVs.
+ * Lets one solid carry different materials per face (e.g. a door leaf: panelled faces, joinery edges) without a
+ * second coplanar "skin" plane hovering millimetres off the core — the classic z-fighting seam.
+ */
+export function boxFaces(w: number, h: number, d: number, x: number, y: number, z: number) {
+  const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+  const idx = g.index!, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+  return g.groups.map(gr => {
+    const P: number[] = [], N: number[] = [], U: number[] = [];
+    for (let i = gr.start; i < gr.start + gr.count; i++) {
+      const k = idx.getX(i);
+      P.push(pos.getX(k), pos.getY(k), pos.getZ(k)); N.push(nor.getX(k), nor.getY(k), nor.getZ(k)); U.push(uv.getX(k), uv.getY(k));
+    }
+    const f = new THREE.BufferGeometry();
+    f.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    f.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    f.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    return f;
+  });
+}

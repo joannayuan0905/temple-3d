@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { L } from '../layout';
 import type { Mats } from '../materials';
-import { Builder, box, cyl, roofGeo, worldUV, type RoofOpts } from './geo';
+import { Builder, box, boxFaces, cyl, roofGeo, worldUV, type RoofOpts } from './geo';
 import { octPlinth, bracketSet, dragonColumn, coupletBoard, paintedBeam } from './craft';
 import { buildLanterns, type Lanterns } from './lanterns';
 import { buildBurner } from './burner';
@@ -232,8 +232,9 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
         b.add('door', box(0.05, 0.8, 1.1, s * (C.outer - 0.33), P + 2.05, z, false), false);
         b.add('wood', box(0.08, 0.96, 0.08, s * (C.outer - 0.34), P + 2.05, z - 0.59), false);
         b.add('wood', box(0.08, 0.96, 0.08, s * (C.outer - 0.34), P + 2.05, z + 0.59), false);
-        b.add('wood', box(0.08, 0.08, 1.26, s * (C.outer - 0.34), P + 2.49, z), false);
-        b.add('wood', box(0.1, 0.08, 1.26, s * (C.outer - 0.35), P + 1.61, z), false);
+        // head / sill 1 cm deeper than the posts so their faces never share the posts' planes
+        b.add('wood', box(0.09, 0.08, 1.26, s * (C.outer - 0.34), P + 2.49, z), false);
+        b.add('wood', box(0.11, 0.08, 1.26, s * (C.outer - 0.35), P + 1.61, z), false);
       }
       // eave purlin on the column line, running into the end walls at both ends
       const yTop = P + colH + 0.47;
@@ -278,29 +279,63 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     // framed by deep-stained joinery jambs so brick never touches a door edge; door leaves are panelled
     // (邊框・格心・裙板線腳) on both faces.
     const strip = (xa: number, xb: number) => b.add('plinth', box(Math.abs(xb - xa), 0.08, wt + 0.04, (xa + xb) / 2, gY + 1.24, wz), false);
-    const jamb = (x: number, w: number, h: number) => b.add('woodDeepV', box(w, h, wt + 0.1, x, gY + h / 2, wz));
-    const leaf = (cx: number, thick: number, w: number, h: number, cz: number, key: 'doorGate' | 'doorPanel') => {
-      b.add('woodDeepV', box(thick - 0.004, h, w, cx, gY + h / 2, cz));
-      for (const f of [-1, 1]) b.add(key, new THREE.PlaneGeometry(w, h).rotateY(f * Math.PI / 2).translate(cx + f * (thick / 2 + 0.002), gY + h / 2, cz), false);
+    // jambs stand JAMB_PROUD (12 mm) into the opening past the wall-segment ends, so the jamb's inner face never shares
+    // the plane of a brick / plaster end face (that coplanar pair flickered all along the door edges)
+    const JAMB_PROUD = 0.012, JD = wt + 0.1; // jamb depth: ±0.23 about the wall line (wall itself ±0.18)
+    const jamb = (x: number, w: number, h: number) => b.add('woodDeepV', box(w, h, JD, x, gY + h / 2, wz));
+    /**
+     * Open door leaf, swung back behind the wall: one solid (no skin planes), panelled material on both broad faces,
+     * deep-stained joinery on the edges. hingeX = jamb line, dir = side the leaf's street face looks at (into the
+     * opening). The leaf stands 3 cm behind the jambs' back face and 12 mm off the jamb line, 5 mm above the floor.
+     */
+    const leaf = (hingeX: number, dir: number, thick: number, w: number, h: number, key: 'doorGate' | 'doorPanel', hw: { studs: boolean; ring: number }) => {
+      const cx = hingeX + dir * (JAMB_PROUD + thick / 2), cz = wz - JD / 2 - 0.03 - w / 2, y0 = gY + 0.005;
+      const faces = boxFaces(thick, h, w, cx, y0 + h / 2, cz);
+      faces.forEach((f, i) => (i < 2 ? b.add(key, f, false) : b.add('woodDeepV', worldUV(f), false)));
+      // hardware on the street face (outward normal = dir along x); every piece is sunk 2–3 mm INTO the leaf so its
+      // base is a clean intersection, never a coplanar contact
+      const fx = cx + dir * thick / 2;
+      const at = (g: THREE.BufferGeometry, out: number, y: number, z: number) => g.translate(fx + dir * out, y0 + y, z);
+      const hingeZ = cz + w / 2, freeZ = cz - w / 2;
+      // 鉸鏈 iron straps (看葉) on both faces at the hinge edge, top and bottom, each with three rivets
+      for (const side of [1, -1]) for (const yy of [0.32, h - 0.32]) {
+        const sx = cx + side * dir * thick / 2, len = Math.min(0.42, w * 0.32);
+        b.add('doorIron', box(0.009, 0.065, len, sx + side * dir * 0.0025, y0 + yy, hingeZ - len / 2 - 0.004, false), false);
+        for (let k = 0; k < 3; k++) b.add('doorIron', new THREE.SphereGeometry(0.0085, 8, 6).scale(0.7, 1, 1).translate(sx + side * dir * 0.0065, y0 + yy, hingeZ - 0.05 - k * (len - 0.09) / 2), false);
+      }
+      if (hw.studs) {
+        // 門釘: brass bosses on a 4 × 4 grid over the 裙板 (texture field 6–43 % of the height, inside the stiles)
+        const zs0 = freeZ + w * 0.115 + 0.11, zs1 = hingeZ - w * 0.115 - 0.11, ys0 = h * 0.06 + 0.13, ys1 = h * 0.43 - 0.13;
+        const stud = new THREE.SphereGeometry(0.024, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.72, 1).rotateZ(-dir * Math.PI / 2);
+        for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) b.add('doorBrass', at(stud.clone(), -0.002, ys0 + (j / 3) * (ys1 - ys0), zs0 + (i / 3) * (zs1 - zs0)), false);
+      }
+      if (hw.ring) {
+        // 鋪首銜環: round backplate + domed boss on the waist panel near the free edge, a ring hanging from it
+        const k = hw.ring, z = freeZ + w * 0.115 + 0.13 * k, y = h * 0.455;
+        b.add('doorBrass', at(new THREE.CylinderGeometry(0.085 * k, 0.09 * k, 0.014, 28).rotateZ(Math.PI / 2), 0.004, y, z), false);
+        b.add('doorBrass', at(new THREE.SphereGeometry(0.034 * k, 16, 10).scale(0.55, 1, 1), 0.011, y, z), false);
+        b.add('doorBrass', at(new THREE.TorusGeometry(0.062 * k, 0.0085 * k, 8, 32).rotateY(Math.PI / 2), 0.022, y - 0.062 * k, z), false);
+      }
     };
     for (const s of [-1, 1]) {
       seg(s * G.centerHalf, s * G.sideOpen[0], 0, 1.2);
       strip(s * G.centerHalf, s * G.sideOpen[0]);
-      seg(s * G.centerHalf, s * G.sideOpen[0], 1.28, wallH, 'plaster');
+      // split at x 3.3 so it no longer overlaps (coplanar faces) the upper side-bay plaster that starts there at 3.8
+      seg(s * G.centerHalf, s * 3.3, 1.28, wallH, 'plaster');
+      seg(s * 3.3, s * G.sideOpen[0], 1.28, 3.8, 'plaster');
       seg(s * G.sideOpen[1], s * G.x1, 0, 1.2);
       strip(s * G.sideOpen[1], s * G.x1);
       seg(s * G.sideOpen[1], s * G.x1, 1.28, 3.8, 'plaster');
       seg(s * G.sideOpen[0], s * G.sideOpen[1], 2.8, 3.2, 'woodDeep');
       seg(s * G.sideOpen[0], s * G.sideOpen[1], 3.2, 3.8, 'plaster');
-      jamb(s * (G.centerHalf + 0.11), 0.22, 3.6);
-      jamb(s * (G.sideOpen[0] - 0.1), 0.2, 2.8);
-      jamb(s * (G.sideOpen[1] + 0.1), 0.2, 2.8);
-      // open side doors
-      const dx = s * G.sideOpen[0];
-      leaf(dx + s * 0.05, 0.1, 0.8, 2.8, wz - 0.45, 'doorPanel');
-      leaf(s * G.sideOpen[1] - s * 0.05, 0.1, 0.8, 2.8, wz - 0.45, 'doorPanel');
-      // open central door leaves
-      leaf(s * (G.centerHalf - 0.07), 0.14, 1.55, 3.6, wz - 0.85, 'doorGate');
+      jamb(s * (G.centerHalf + 0.11 - JAMB_PROUD), 0.22, 3.6);
+      jamb(s * (G.sideOpen[0] - 0.1 + JAMB_PROUD), 0.2, 2.8);
+      jamb(s * (G.sideOpen[1] + 0.1 - JAMB_PROUD), 0.2, 2.8);
+      // open side doors (hinged on each jamb, street face looking into the side opening)
+      leaf(s * (G.sideOpen[0] + JAMB_PROUD), s, 0.1, 0.8, 2.79, 'doorPanel', { studs: false, ring: 0.7 });
+      leaf(s * (G.sideOpen[1] - JAMB_PROUD), -s, 0.1, 0.8, 2.79, 'doorPanel', { studs: false, ring: 0.7 });
+      // open central door leaves (top stays 1 cm under the stone lintel's soffit)
+      leaf(s * (G.centerHalf - JAMB_PROUD), -s, 0.14, 1.55, 3.47, 'doorGate', { studs: true, ring: 1 });
     }
     seg(-G.centerHalf, G.centerHalf, 3.6, 4.0, 'woodDeep');
     seg(-G.centerHalf, G.centerHalf, 4.0, wallH + 0.6, 'plaster');
@@ -310,8 +345,10 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     // gate-hall side walls between front and back columns (same dado / plaster system as the corridors)
     for (const s of [-1, 1]) wallRun(b, 'z', s * 7.85, G.backCols, G.frontCols, gY, gY + 3.8, 0.3, false);
     // door frame stone lintel & threshold
-    b.add('plinth', box(G.centerHalf * 2 + 0.4, 0.22, wt + 0.1, 0, gY + 3.6, wz));
-    b.add('plinth', box(G.centerHalf * 2, 0.16, wt + 0.12, 0, gY + 0.08, wz));
+    // lintel 2 cm proud of the jambs' faces (was the same depth → coplanar fronts flickered over the jamb heads);
+    // threshold 3 cm proud of the jambs, ends buried inside them
+    b.add('plinth', box(G.centerHalf * 2 + 0.4, 0.22, JD + 0.04, 0, gY + 3.6, wz));
+    b.add('plinth', box(G.centerHalf * 2, 0.16, JD + 0.06, 0, gY + 0.08, wz));
     // beams
     for (const z of [G.frontCols, G.backCols]) {
       b.add('wood', box(16.2, 0.34, 0.3, 0, gY + 3.6 + 0.62, z));
@@ -384,9 +421,10 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
         const g = new THREE.PlaneGeometry(lw - 0.03, 3.4);
         g.translate(xa + lw * (k + 0.5), hY + 1.7, H.front + 0.02);
         b.add('door', g, false);
-        // backing: deep-stained core + the panelled leaf face toward the hall interior (was coarse, horizontal world-UV wood)
-        b.add('woodDeepV', box(lw, 3.4, 0.08, xa + lw * (k + 0.5), hY + 1.7, H.front - 0.04), false);
-        b.add('doorPanel', new THREE.PlaneGeometry(lw - 0.03, 3.4).rotateY(Math.PI).translate(xa + lw * (k + 0.5), hY + 1.7, H.front - 0.082), false);
+        // backing: one deep-stained solid whose interior (−z) face IS the panelled leaf — no separate skin plane 2 mm
+        // off the core (that pair z-fought from inside the hall). The lattice face stays 2 cm in front of it.
+        boxFaces(lw, 3.4, 0.08, xa + lw * (k + 0.5), hY + 1.7, H.front - 0.04)
+          .forEach((f, i) => (i === 5 ? b.add('doorPanel', f, false) : b.add('woodDeepV', worldUV(f), false)));
       }
     }
     // transom band, upper wood band
@@ -437,14 +475,15 @@ export function buildTemple(mats: Mats, mobile: boolean): Temple {
     const w = (xb - xa) / 2;
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(s * xb, hY, H.front + 0.02);
-      const g = new THREE.PlaneGeometry(w - 0.02, 3.3);
-      g.translate(-s * w / 2, 1.65, 0);
-      const leaf = new THREE.Mesh(g, mats.door);
-      // back face: the same panelled leaf (own UVs 0–1 over the whole face, grain vertical) instead of coarse world-UV wood
-      const back = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, 3.3, 0.07).translate(-s * w / 2, 1.65, -0.05), mats.doorPanel);
-      leaf.castShadow = back.castShadow = true;
-      pivot.add(leaf, back);
+      pivot.position.set(s * xb, hY + 0.004, H.front + 0.02);
+      // one solid leaf (8.5 cm): lattice face out (+z, same plane as before), panelled face in (−z), stained edges.
+      // Was a lattice plane floating 1.5 cm in front of a separate backing box. 4 mm clear of the centre line and the
+      // hinge line, so the meeting stiles of the pair never overlap.
+      const g = new THREE.BoxGeometry(w - 0.008, 3.3, 0.085).translate(-s * w / 2, 1.65, -0.0425);
+      const edge = mats.woodDeepV;
+      const leaf = new THREE.Mesh(g, [edge, edge, edge, edge, mats.door, mats.doorPanel]);
+      leaf.castShadow = leaf.receiveShadow = true;
+      pivot.add(leaf);
       hallFold.content.add(pivot);
       hallDoors.push(pivot);
     }

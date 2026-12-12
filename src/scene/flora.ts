@@ -54,6 +54,7 @@ function sprayTexture(kind: 'broad' | 'bamboo' | 'pine', size: number) {
         const len = s * R(0.2, 0.27) * (1 - t * 0.3) * (0.8 + lenK * 0.2), wid = len * 0.4;
         leafPath(len, wid, side * len * 0.06);
         x.fillStyle = shade(30 + R(0, 12), 0.3, 80); x.fill();
+        x.strokeStyle = 'rgba(22,30,14,0.55)'; x.lineWidth = s * 0.0025; x.stroke(); // crisp leaf margin → layers read apart
         x.strokeStyle = 'rgba(205,210,160,0.3)'; x.lineWidth = s * 0.004;
         x.beginPath(); x.moveTo(0, -len * 0.05); x.lineTo(side * len * 0.04, -len * 0.9); x.stroke();
         x.restore();
@@ -70,6 +71,7 @@ function sprayTexture(kind: 'broad' | 'bamboo' | 'pine', size: number) {
       const len = s * R(0.38, 0.48), wid = len * 0.13;
       leafPath(len, wid, len * R(0.06, 0.14));
       x.fillStyle = shade(36 + R(0, 10), 0.3, 78); x.fill();
+      x.strokeStyle = 'rgba(28,36,16,0.5)'; x.lineWidth = s * 0.002; x.stroke();
       x.strokeStyle = 'rgba(220,225,170,0.3)'; x.lineWidth = s * 0.003;
       x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(len * 0.02, -len * 0.5, len * 0.1, -len * 0.95); x.stroke();
       x.restore();
@@ -85,17 +87,29 @@ function sprayTexture(kind: 'broad' | 'bamboo' | 'pine', size: number) {
       const len = s * R(0.12, 0.18), wid = len * 0.18;
       leafPath(len, wid);
       x.fillStyle = shade(26 + R(0, 9), 0.3, 100); x.fill();
+      x.strokeStyle = 'rgba(14,24,10,0.6)'; x.lineWidth = s * 0.003; x.stroke();
+      // pale midrib: each strap-like needle reads on its own instead of a green smear
+      x.strokeStyle = 'rgba(190,205,150,0.4)'; x.lineWidth = s * 0.0025;
+      x.beginPath(); x.moveTo(0, -len * 0.08); x.lineTo(0, -len * 0.85); x.stroke();
       x.restore();
     }
   }
-  const t = canvasTex(c, true, false, 4);
+  const t = canvasTex(c, true, false);
   t.generateMipmaps = true;
   return t;
 }
 
-function barkTexture() {
-  const W = 256, H = 512;
-  const { c, x } = cnv(W, H), { c: h, x: hx } = cnv(W, H);
+/** Draw at a fixed logical size on a K× larger canvas: same rnd() call count (the tree layout shares that PRNG),
+ *  K× the texel density. */
+function cnvK(w: number, h: number, k: number) {
+  const a = cnv(w * k, h * k);
+  a.x.scale(k, k);
+  return a;
+}
+
+function barkTexture(k: number) {
+  const W = 256, H = 512; // logical size; the canvas is k× (512 × 1024 on desktop)
+  const { c, x } = cnvK(W, H, k), { c: h, x: hx } = cnvK(W, H, k);
   x.fillStyle = '#5d5248'; x.fillRect(0, 0, W, H);
   hx.fillStyle = '#9a9a9a'; hx.fillRect(0, 0, W, H);
   // vertical fissured ridges, wandering
@@ -116,14 +130,14 @@ function barkTexture() {
     x.fillStyle = rnd() > 0.7 ? `rgba(150,160,130,${R(0.05, 0.15)})` : `rgba(140,125,110,${R(0.05, 0.18)})`;
     x.fillRect(R(0, W), R(0, H), R(3, 14), R(6, 30));
   }
-  const map = canvasTex(c, true), normal = canvasTex(heightToNormal(h, 3.0), false);
+  const map = canvasTex(c, true), normal = canvasTex(heightToNormal(h, 3.0 * k), false); // ×k: same relief at k× the texels
   for (const t of [map, normal]) t.repeat.set(2, 3);
   return { map, normal };
 }
 
-function terracottaTexture() {
-  const W = 512, H = 256;
-  const { c, x } = cnv(W, H), { c: h, x: hx } = cnv(W, H);
+function terracottaTexture(k: number) {
+  const W = 512, H = 256; // logical size; the canvas is k× (1024 × 512 on desktop)
+  const { c, x } = cnvK(W, H, k), { c: h, x: hx } = cnvK(W, H, k);
   x.fillStyle = '#8c5a43'; x.fillRect(0, 0, W, H);
   hx.fillStyle = '#808080'; hx.fillRect(0, 0, W, H);
   // firing blush: broad soft blotches
@@ -144,13 +158,72 @@ function terracottaTexture() {
   const g = x.createLinearGradient(0, H, 0, H * 0.7);
   g.addColorStop(0, 'rgba(225,215,195,0.35)'); g.addColorStop(1, 'rgba(225,215,195,0)');
   x.fillStyle = g; x.fillRect(0, H * 0.7, W, H * 0.3);
-  const map = canvasTex(c, true), normal = canvasTex(heightToNormal(h, 1.6), false);
+  const map = canvasTex(c, true), normal = canvasTex(heightToNormal(h, 1.6 * k), false);
   return { map, normal };
 }
 
-function bambooTexture() {
+/** POT profile for the 盆栽 (radius, height); its lathe UV v runs by point index, so the glaze map is laid out in index units */
+const POT: [number, number][] = [[0, 0.03], [0.17, 0.03], [0.18, 0], [0.22, 0], [0.23, 0.04], [0.25, 0.12], [0.29, 0.3], [0.31, 0.39],
+  [0.33, 0.405], [0.345, 0.425], [0.34, 0.445], [0.32, 0.45], [0.3, 0.44], [0.29, 0.41]];
+
+/**
+ * 盆栽 pot skin: a deep tea-brown glaze that thins to a warm amber on the rolled lip (so the rim reads as a crisp
+ * light line), pools darker toward the foot and stops in a slightly wavy edge above an unglazed, gritty clay foot ring.
+ * Own PRNG (never touches rnd(), which also lays out the tree). Returns colour, roughness (glaze glossy, clay matte)
+ * and a fine orange-peel / grit normal map.
+ */
+function potGlazeTexture(W: number, H: number) {
+  const r = mulberry(4471);
+  const { c, x } = cnv(W, H), { c: rc, x: rx } = cnv(W, H), { c: h, x: hx } = cnv(W, H);
+  const n = POT.length - 1;
+  const yOf = (j: number) => (1 - j / n) * H; // canvas row of profile point j (flipY: v = 1 is the top row)
+  // glaze body: darker at the foot, lighter where it thins over the shoulder and the lip
+  const g = x.createLinearGradient(0, yOf(4), 0, yOf(n));
+  g.addColorStop(0, '#2c1c14'); g.addColorStop(0.35, '#3d281c'); g.addColorStop(0.55, '#4a3122');
+  g.addColorStop(0.6, '#7a4c2c'); g.addColorStop(0.68, '#a06a3c'); g.addColorStop(0.74, '#5a3a25'); g.addColorStop(1, '#2a1a12');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  rx.fillStyle = '#3a3a3a'; rx.fillRect(0, 0, W, H);   // glaze: roughness ≈ 0.23
+  hx.fillStyle = '#808080'; hx.fillRect(0, 0, W, H);
+  // glaze runs: faint vertical streaks from the lip down
+  for (let i = 0; i < 90; i++) {
+    const px = r() * W, len = (0.25 + r() * 0.4) * (yOf(4) - yOf(8));
+    x.fillStyle = `rgba(${r() > 0.5 ? '20,10,6' : '150,96,56'},${0.05 + r() * 0.08})`;
+    x.fillRect(px, yOf(8.6), 1 + r() * 3, len);
+  }
+  // orange-peel micro relief + tiny pinholes
+  for (let i = 0; i < W * H / 60; i++) {
+    hx.fillStyle = `rgba(${r() > 0.5 ? '255,255,255' : '0,0,0'},${0.05 + r() * 0.06})`;
+    hx.beginPath(); hx.arc(r() * W, r() * H, 1 + r() * 2.2, 0, Math.PI * 2); hx.fill();
+  }
+  // unglazed foot below a wavy glaze edge (between profile points 4 and 5)
+  const edge: number[] = [];
+  for (let px = 0; px <= W; px += 8) edge.push(yOf(4.45) + Math.sin(px / W * Math.PI * 14) * H * 0.006 + (r() - 0.5) * H * 0.008);
+  const footPath = (ctx: CanvasRenderingContext2D) => {
+    ctx.beginPath(); ctx.moveTo(0, H);
+    edge.forEach((y, i) => ctx.lineTo(i * 8, y));
+    ctx.lineTo(W, H); ctx.closePath();
+  };
+  x.fillStyle = '#8f6248'; footPath(x); x.fill();
+  rx.fillStyle = '#e6e6e6'; footPath(rx); rx.fill();
+  hx.fillStyle = '#6a6a6a'; footPath(hx); hx.fill();
+  x.save(); footPath(x); x.clip();
+  for (let i = 0; i < W * 3; i++) { x.fillStyle = r() > 0.5 ? 'rgba(220,180,150,0.3)' : 'rgba(60,34,22,0.35)'; x.fillRect(r() * W, yOf(4.6) + r() * (H - yOf(4.6)), 1.5, 1.5); }
+  x.restore();
+  // the glaze edge itself: a thin dark bead where the glaze stops
+  x.strokeStyle = 'rgba(24,14,8,0.8)'; x.lineWidth = 2;
+  x.beginPath(); edge.forEach((y, i) => (i ? x.lineTo(i * 8, y) : x.moveTo(0, y))); x.stroke();
+  hx.strokeStyle = '#d0d0d0'; hx.lineWidth = 3;
+  hx.beginPath(); edge.forEach((y, i) => (i ? hx.lineTo(i * 8, y) : hx.moveTo(0, y))); hx.stroke();
+  // rim: glossiest band on the rolled lip
+  rx.fillStyle = '#2a2a2a'; rx.fillRect(0, yOf(10.2), W, yOf(8.6) - yOf(10.2));
+  const map = canvasTex(c, true, false), rough = canvasTex(rc, false, false), normal = canvasTex(heightToNormal(h, 1.2, false), false, false);
+  map.wrapS = rough.wrapS = normal.wrapS = THREE.RepeatWrapping;
+  return { map, rough, normal };
+}
+
+function bambooTexture(k: number) {
   const W = 64, H = 256;
-  const { c, x } = cnv(W, H);
+  const { c, x } = cnvK(W, H, k);
   // v = 0 at the node (bottom of the internode), v = 1 just under the next node (canvas top)
   const g = x.createLinearGradient(0, H, 0, 0);
   g.addColorStop(0, '#6f7a3e'); g.addColorStop(0.5, '#7d8746'); g.addColorStop(0.88, '#86904f'); g.addColorStop(1, '#a8ad7c');
@@ -163,7 +236,7 @@ function bambooTexture() {
   for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(${rnd() > 0.5 ? '40,50,20' : '200,205,160'},${R(0.03, 0.08)})`; x.fillRect(R(0, W), 0, R(1, 2), H); }
   // dark node ring at the base
   x.fillStyle = 'rgba(60,62,30,0.6)'; x.fillRect(0, H - 6, W, 6);
-  return canvasTex(c, true, true, 4);
+  return canvasTex(c, true, true);
 }
 
 // ----------------------------------------------------------------------------------------------- geometry
@@ -234,16 +307,20 @@ export function buildFlora(mats: Mats, root: THREE.Group, mobile: boolean): Flor
   const matMap = mats as unknown as Record<string, THREE.Material>;
 
   // ---- materials ----
-  const bark = barkTexture();
+  // texel density: desktop 2× the old canvases (bark 512×1024, clay 1024×512, leaf cards 1024 / pine 512)
+  const K = mobile ? 1 : 2;
+  const bark = barkTexture(K);
   const barkMat = patchIntroMat(new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normal, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.95, color: '#c9bcae' }));
-  const leafMat = addWind(patchIntroMat(new THREE.MeshStandardMaterial({ map: sprayTexture('broad', mobile ? 256 : 512), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.78, color: '#ffffff' })), 0.0014, 0.01, 1.5);
-  const pineMat = addWind(patchIntroMat(new THREE.MeshStandardMaterial({ map: sprayTexture('pine', mobile ? 128 : 256), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82, color: '#ffffff' })), 0.0, 0.004, 0);
-  const sprayMat = addWind(patchIntroMat(new THREE.MeshStandardMaterial({ map: sprayTexture('bamboo', mobile ? 256 : 512), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.72, color: '#ffffff' })), 0.004, 0.016, 0);
-  const culmMat = addWind(patchIntroMat(new THREE.MeshStandardMaterial({ map: bambooTexture(), roughness: 0.5, color: '#ffffff' })), 0.004, 0.0, 0);
-  const tc = terracottaTexture();
+  const leafMat = addWind(patchIntroMat(new THREE.MeshStandardMaterial({ map: sprayTexture('broad', mobile ? 256 : 1024), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.78, color: '#ffffff' })), 0.0014, 0.01, 1.5);
+  const pineMat = addWind(patchIntroMat(new THREE.MeshStandardMaterial({ map: sprayTexture('pine', mobile ? 256 : 512), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82, color: '#ffffff' })), 0.0, 0.004, 0);
+  const sprayMat = addWind(patchIntroMat(new THREE.MeshStandardMaterial({ map: sprayTexture('bamboo', mobile ? 256 : 1024), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.72, color: '#ffffff' })), 0.004, 0.016, 0);
+  const culmMat = addWind(patchIntroMat(new THREE.MeshStandardMaterial({ map: bambooTexture(K), roughness: 0.5, color: '#ffffff' })), 0.004, 0.0, 0);
+  const tc = terracottaTexture(K);
   const terracotta = patchIntroMat(new THREE.MeshStandardMaterial({ map: tc.map, normalMap: tc.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.9, color: '#d9c9bc' }));
+  const pg = potGlazeTexture(mobile ? 512 : 1024, mobile ? 256 : 512);
+  const potGlaze = patchIntroMat(new THREE.MeshStandardMaterial({ map: pg.map, roughnessMap: pg.rough, normalMap: pg.normal, normalScale: new THREE.Vector2(0.35, 0.35), roughness: 1, metalness: 0, envMapIntensity: 1.3, color: '#ffffff' }));
   const soil = patchIntroMat(new THREE.MeshStandardMaterial({ color: '#3a2e25', roughness: 1, normalMap: bark.normal, normalScale: new THREE.Vector2(0.6, 0.6) }));
-  const potMats: Record<string, THREE.Material> = { ...matMap, terracotta, soil };
+  const potMats: Record<string, THREE.Material> = { ...matMap, terracotta, potGlaze, soil };
   void mats.bark; // kept in Mats for the clay palette; the tree now uses its own fissured bark
 
   // ---- planters & pots (fold up like furniture) ----
@@ -258,14 +335,12 @@ export function buildFlora(mats: Mats, root: THREE.Group, mobile: boolean): Flor
     const vat: [number, number][] = [[0, 0.015], [0.5, 0], [0.54, 0.02], [0.6, 0.08], [0.7, 0.22], [0.78, 0.38], [0.82, 0.52], [0.83, 0.58],
       [0.85, 0.6], [0.885, 0.615], [0.9, 0.64], [0.89, 0.665], [0.86, 0.675], [0.83, 0.665], [0.815, 0.645], [0.8, 0.6], [0.79, 0.56]];
     for (const [x, z] of BAMBOO_CLUMPS.slice(0, 2)) {
-      b.add('terracotta', lathe(vat, 36, x, 0, z), false);
+      b.add('terracotta', lathe(vat, 56, x, 0, z), false);
       b.add('soil', new THREE.CircleGeometry(0.8, 28).rotateX(-Math.PI / 2).translate(x, 0.56, z), false);
     }
-    // 盆栽 pots: smaller, a little taller, with a foot ring
-    const pot: [number, number][] = [[0, 0.03], [0.17, 0.03], [0.18, 0], [0.22, 0], [0.23, 0.04], [0.25, 0.12], [0.29, 0.3], [0.31, 0.39],
-      [0.33, 0.405], [0.345, 0.425], [0.34, 0.445], [0.32, 0.45], [0.3, 0.44], [0.29, 0.41]];
+    // 盆栽 pots: smaller, a little taller, with a foot ring; glazed, 56 segments so the rolled lip is a smooth circle
     for (const [x, z] of L.pots) {
-      b.add('terracotta', lathe(pot, 28, x, 0, z), false);
+      b.add('potGlaze', lathe(POT, 56, x, 0, z), false);
       b.add('soil', new THREE.CircleGeometry(0.29, 18).rotateX(-Math.PI / 2).translate(x, 0.395, z), false);
     }
     const { meshes, lines } = b.build(content, potMats, mats.edge);

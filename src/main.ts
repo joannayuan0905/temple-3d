@@ -8,6 +8,7 @@ import { createFloorplanTexture, createFloorplanPlane } from './scene/floorplan'
 import { createSky, createHills, createLights, MOODS, blendMood, cloneMood, type Mood } from './scene/env';
 import { createSmoke, SMOKE_INDOOR } from './scene/smoke';
 import { worldUV } from './scene/geo';
+import { applyTextureQuality } from './pbr';
 import { createPost } from './post';
 import { SCROLL_KEYFRAMES, sampleScrollCamera, getIntroCamera, INTRO_DRAW, INTRO_END, type CamSample } from './tour';
 import { Ambience } from './audio';
@@ -711,6 +712,8 @@ async function boot() {
     const statue = temple.shrine.statue;
     await Promise.race([statue.userData.ready as Promise<void>, new Promise(r => setTimeout(r, 9000))]);
     performance.mark('statue');
+    // every scene texture (incl. the statue's): trilinear mips + the GPU's max anisotropy, set in one place
+    applyTextureQuality(scene, renderer.capabilities.getMaxAnisotropy(), mobile ? 8 : Infinity);
     const hidden: THREE.Object3D[] = [];
     scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
     statue.traverse(o => { const mt = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (mt?.map) renderer.initTexture(mt.map); });

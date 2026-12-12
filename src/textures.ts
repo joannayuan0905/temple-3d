@@ -181,7 +181,7 @@ export function latticeDoor(size = 512): TexSet {
   // grain over wood
   for (let i = 0; i < 110; i++) {
     ctx.fillStyle = `rgba(10,5,2,${rand() * 0.08})`;
-    ctx.fillRect(rand() * W, 0, 1 + rand() * 2, H);
+    ctx.fillRect(rand() * W, 0, (1 + rand() * 2) * Math.max(1, s), H);
   }
   blotch(ctx, W, H, 8, 0.1, '#140a05', '#6a4a30', 16);
   speckle(ctx, W, H, 8);
@@ -814,20 +814,24 @@ export function deepWood(vertical: boolean, size = 512): TexSet {
   ctx.fillStyle = '#4a2f1e'; ctx.fillRect(0, 0, size, size);
   hx.fillStyle = '#808080'; hx.fillRect(0, 0, size, size);
   const TAU = Math.PI * 2;
+  // grain is laid out on a 512 logical tile and drawn k2× larger: same stroke count / look, k2× the texel density
+  const k2 = Math.max(1, size / 512), L = size / k2;
+  ctx.save(); hx.save(); ctx.scale(k2, k2); hx.scale(k2, k2);
   for (let i = 0; i < 260; i++) {
-    const p0 = r() * size, a = 0.04 + r() * 0.13, lw = 0.5 + r() * 1.6;
+    const p0 = r() * L, a = 0.04 + r() * 0.13, lw = 0.5 + r() * 1.6;
     const k = 1 + Math.floor(r() * 3), amp = 1 + r() * 4, ph = r() * TAU;
     const dark = r() > 0.45;
-    for (const off of [-size, 0, size]) {
+    for (const off of [-L, 0, L]) {
       ctx.beginPath(); hx.beginPath();
-      for (let t = 0; t <= size; t += 8) {
-        const q = p0 + off + Math.sin(t / size * TAU * k + ph) * amp;
+      for (let t = 0; t <= L; t += 8) {
+        const q = p0 + off + Math.sin(t / L * TAU * k + ph) * amp;
         if (vertical) { ctx.lineTo(q, t); hx.lineTo(q, t); } else { ctx.lineTo(t, q); hx.lineTo(t, q); }
       }
       ctx.strokeStyle = dark ? 'rgba(18,9,4,' + a + ')' : 'rgba(176,128,86,' + a * 0.55 + ')'; ctx.lineWidth = lw; ctx.stroke();
       hx.strokeStyle = dark ? 'rgba(0,0,0,' + a * 1.6 + ')' : 'rgba(255,255,255,' + a * 0.5 + ')'; hx.lineWidth = lw; hx.stroke();
     }
   }
+  ctx.restore(); hx.restore();
   // soft figure (cathedral grain bands) so long runs do not look like stripes
   const { c: n, ctx: nx } = canvas(8, 8);
   for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { nx.fillStyle = r() > 0.5 ? '#1a0e07' : '#8a5e3c'; nx.globalAlpha = r(); nx.fillRect(x, y, 1, 1); }
@@ -840,7 +844,7 @@ export function deepWood(vertical: boolean, size = 512): TexSet {
 
 /** Panelled door leaf: stiles + rails, a lattice 格心 in the upper field, a moulded 腰華板 and a 裙板 with nested
  * 線腳; optional brass 門釘 studs. Both faces of a leaf use it, so front and back are equally fine. */
-export function panelDoor(w: number, h: number, studs: boolean): TexSet {
+export function panelDoor(w: number, h: number, studs: boolean, paintStuds = studs): TexSet {
   const r = lprng(studs ? 8101 : 8102);
   const { c, ctx } = canvas(w, h);
   const { c: hc, ctx: hx } = canvas(w, h);
@@ -863,10 +867,10 @@ export function panelDoor(w: number, h: number, studs: boolean): TexSet {
     // light upper-left edge + shadow lower-right edge = a small raised 線腳
     const a = x0 + inset, b = y0 + inset, cx = x1 - inset, d = y1 - inset;
     ctx.lineWidth = lw; hx.lineWidth = lw * 1.4;
-    ctx.strokeStyle = 'rgba(190,140,90,0.38)'; hx.strokeStyle = '#f2f2f2';
+    ctx.strokeStyle = 'rgba(206,154,100,0.55)'; hx.strokeStyle = '#f2f2f2';
     ctx.beginPath(); ctx.moveTo(a, d); ctx.lineTo(a, b); ctx.lineTo(cx, b); ctx.stroke();
     hx.beginPath(); hx.moveTo(a, d); hx.lineTo(a, b); hx.lineTo(cx, b); hx.stroke();
-    ctx.strokeStyle = 'rgba(10,5,2,0.55)'; hx.strokeStyle = '#303030';
+    ctx.strokeStyle = 'rgba(8,4,2,0.72)'; hx.strokeStyle = '#303030';
     ctx.beginPath(); ctx.moveTo(cx, b); ctx.lineTo(cx, d); ctx.lineTo(a, d); ctx.stroke();
     hx.beginPath(); hx.moveTo(cx, b); hx.lineTo(cx, d); hx.lineTo(a, d); hx.stroke();
   };
@@ -892,7 +896,7 @@ export function panelDoor(w: number, h: number, studs: boolean): TexSet {
   // stile / rail edge bevels
   frameLines(0, 0, w, h, px * 1.2, px * 2.2);
   frameLines(fw, rt, w - fw, h - rb, 0, px * 1.8);
-  if (studs) {
+  if (paintStuds) {
     // 門釘: brass studs on a grid across the 裙板 field (and a belt of them on the waist)
     const cols = 4, rows = Math.max(3, Math.round((yL1 - yL0) / ((w - 2 * fw) / cols) * 0.9));
     const sx0 = fw + px * 24, sx1 = w - fw - px * 24, sy0 = yL0 + px * 24, sy1 = yL1 - px * 24;
@@ -909,7 +913,12 @@ export function panelDoor(w: number, h: number, studs: boolean): TexSet {
   const img = ctx.getImageData(0, 0, w, h); const d = img.data;
   for (let i = 0; i < d.length; i += 4) { const v = (r() - 0.5) * 6; d[i] += v; d[i + 1] += v; d[i + 2] += v; }
   ctx.putImageData(img, 0, 0);
-  return { map: canvasTex(c, true, false), normal: canvasTex(heightToNormal(blur(hc, 0.7), 2.4, false), false, false) };
+  // lacquer sheen: raised stiles / rails / 線腳 (bright in the height map) read glossier than the recessed fields
+  return {
+    map: canvasTex(c, true, false),
+    normal: canvasTex(heightToNormal(blur(hc, 0.6), 2.6, false), false, false),
+    rough: canvasTex(deriveGray(blur(hc, 1.2), -0.75, 0.02), false, false),
+  };
 }
 
 /** Dark-red leather (皮革): pebbled grain normal, a little wear. */
