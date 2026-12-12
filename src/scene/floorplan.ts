@@ -255,7 +255,7 @@ export function createFloorplanTexture(mobile: boolean, maxAniso: number) {
 }
 
 export const BAMBOO_CLUMPS: [number, number][] = [
-  [-7.1, -3.7], [7.1, 7.0],
+  [-6.5, 6.7], [6.5, 6.7],
   [-12.9, -9.5], [-12.6, -13.0], [12.8, -10.8], [12.7, -7.2],
   [-5.5, -16.8], [3.5, -16.9], [9.0, -16.6],
 ];
