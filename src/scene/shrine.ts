@@ -32,13 +32,14 @@ const STATUE_URL = `${import.meta.env.BASE_URL}models/guan-yu.glb`;
  * saturated, bright) get a little metalness and gloss; lacquer/robe stays matte. */
 function tuneStatueMaterial(src: THREE.MeshStandardMaterial) {
   const mat = new THREE.MeshStandardMaterial({ map: src.map, roughness: 0.68, metalness: 0.0, envMapIntensity: 0.55 });
-  mat.color.setScalar(1.6); // TRELLIS de-lights the albedo very dark; lift it back to painted wood
+  mat.color.setScalar(1.15); // scan albedo is already painted-wood bright; only a gentle lift for the dim hall
+  if (mat.map) mat.map.anisotropy = 8;
   mat.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nfloat statueGilt;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         {
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.15); // calmer, aged paint
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.04); // keep the scan's rich painted colour
           vec3 c = diffuseColor.rgb;
           float warm = clamp((c.r - c.b) / max(c.r, 1e-3), 0.0, 1.0);
           float yellow = smoothstep(0.35, 0.8, c.g / max(c.r, 1e-3));
@@ -188,7 +189,7 @@ export function buildShrine(b: Builder, content: THREE.Group, _mats: Mats, hY: n
   statue.add(placeholder);
   content.add(statue);
   void mobile;
-  loadStatue(statue, placeholder, { height: 1.9, maxW: 1.84, maxD: 1.22 });
+  loadStatue(statue, placeholder, { height: 1.9, maxW: 2.3, maxD: 1.6 });
 
   // ---- 頂桌 (upper altar table) ----
   const tz1 = zf + 0.5, tH1 = 1.08, tW1 = 3.1;

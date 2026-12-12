@@ -15,7 +15,7 @@
 ## 技術
 
 - Vite + TypeScript + Three.js
-- 正殿關聖帝君坐像：以參考圖經 TRELLIS（image-to-3D）生成的 GLB（`public/models/guan-yu.glb`，約 1.5 MB、43k 三角面，自帶雕花寶座），`tools/prep_glb.py` 補上平滑法線、轉 JPEG 貼圖；載入前顯示空寶座，載入失敗也保留空寶座
+- 正殿關聖帝君坐像：真實廟宇神像的 3D 掃描（見下方「致謝與授權」），原檔約 100 萬三角面，經 `tools/prep_scan_glb.mjs`（gltf-transform + meshoptimizer）合併、焊接、簡化成約 10 萬三角面，貼圖裁掉未使用區域後壓成 2560×1920 JPEG，並量化頂點屬性，最終 `public/models/guan-yu.glb` 約 5.6 MB；保留掃描原有的彩繪貼圖，只在 shader 裡微調光澤；載入前顯示空寶座，載入失敗也保留空寶座
 - 石紋、檜木紋、朱漆、屋瓦、木格門都用 CanvasTexture 程序化產生（含 bump／roughness）
 - 平面圖 canvas 和每個 3D 摺紙樞紐都讀同一份 `src/layout.ts`，墨線剛好落在牆體下方，比例 1:1
 - 單一後製 pass 處理：景深（16-tap Vogel disk）、開場期間的 Scharr 墨線輪廓、ACES Filmic 色調映射、暈影與細微顆粒
@@ -57,3 +57,9 @@ python3 extract_ink_alpha.py tools/title_plate_master.png public/assets/title-in
 ```
 
 字型使用 LXGW WenKai TC（霞鶩文楷 TC，可顯示繁體字）。Ma Shan Zheng 缺少「靜」「歸」等繁體字形，所以沒有採用。
+
+## 致謝與授權
+
+- 3D 神像掃描：[Guan gong_01(1M)](https://sketchfab.com/3d-models/guan-gong-011m-196bb8d09de94faea76cc5b58731536d) by [pan.jin.art](https://sketchfab.com/pan.jin.art)，以 [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/) 授權。
+  This work is based on "Guan gong_01(1M)" by pan.jin.art licensed under CC-BY-4.0. 本專案已將模型合併、簡化面數、壓縮貼圖並調整縮放與朝向後使用；網站畫面左上角亦標示此出處。
+- 石紋、木紋等 PBR 貼圖來自 Poly Haven（CC0）。

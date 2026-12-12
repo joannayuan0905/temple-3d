@@ -129,6 +129,18 @@ body.touring #sw-rail { opacity: 1; pointer-events: auto; }
 body.dusk #intro-pill { background: rgba(20, 18, 22, 0.3); color: var(--ivory); border-color: rgba(243, 236, 224, 0.18); }
 #btn-skip { font: inherit; letter-spacing: 0.2em; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 999px; padding: 6px 12px; cursor: pointer; opacity: 0.7; }
 
+/* ---------- statue credit (CC BY 4.0) ---------- */
+#credit {
+  position: fixed; left: clamp(14px, 2.4vw, 32px); top: calc(max(14px, env(safe-area-inset-top)) + 46px); z-index: 14; margin: 0; max-width: calc(100vw - 28px);
+  font: 400 10.5px/1.5 var(--serif); letter-spacing: 0.08em; color: rgba(34, 30, 26, 0.5);
+  opacity: 0; pointer-events: none; transition: opacity .8s ease, color .8s;
+}
+#credit a { color: inherit; text-decoration: underline; text-decoration-color: rgba(128, 118, 104, 0.4); text-underline-offset: 2px; }
+#credit a:hover, #credit a:focus-visible { color: inherit; text-decoration-color: currentColor; outline: none; }
+body.dusk #credit { color: rgba(243, 236, 224, 0.58); text-shadow: 0 0 3px rgba(0, 0, 0, 0.85), 0 1px 8px rgba(0, 0, 0, 0.7); }
+body.touring #credit, body.exploring #credit { opacity: 1; pointer-events: auto; }
+body.hud-hidden #credit { opacity: 0 !important; }
+
 /* ---------- free exploration ---------- */
 html.exploring, body.exploring { overflow: hidden; overscroll-behavior: none; }
 body.exploring #viewport { z-index: 10; cursor: grab; touch-action: none; }
